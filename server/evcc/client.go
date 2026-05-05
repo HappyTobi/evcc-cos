@@ -1,0 +1,128 @@
+// Package evcc is a typed REST client for the upstream evcc API.
+package evcc
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+)
+
+// Client talks to an evcc instance over its REST API.
+type Client struct {
+	baseURL string
+	http    *http.Client
+}
+
+// New builds a Client. baseURL is the evcc base URL (e.g. http://evcc.local:7070).
+func New(baseURL string) *Client {
+	return &Client{
+		baseURL: baseURL,
+		http:    &http.Client{Timeout: 5 * time.Second},
+	}
+}
+
+// LoadpointState mirrors the subset of fields evcc exposes for a loadpoint
+// inside GET /api/state. Unknown fields are silently ignored by encoding/json.
+type LoadpointState struct {
+	Title               string  `json:"title"`
+	Mode                string  `json:"mode"`
+	Connected           bool    `json:"connected"`
+	Charging            bool    `json:"charging"`
+	Enabled             bool    `json:"enabled"`
+	MaxCurrent          int     `json:"maxCurrent"`
+	MinCurrent          int     `json:"minCurrent"`
+	EffectiveMaxCurrent int     `json:"effectiveMaxCurrent"`
+	OfferedCurrent      float64 `json:"offeredCurrent"`
+	ChargePower         float64 `json:"chargePower"`
+	ChargedEnergy       float64 `json:"chargedEnergy"`
+	SessionEnergy       float64 `json:"sessionEnergy"`
+	PhasesActive        int     `json:"phasesActive"`
+	PhasesConfigured    int     `json:"phasesConfigured"`
+	VehicleID           string  `json:"vehicleName"`
+	VehicleTitle        string  `json:"vehicleTitle"`
+	VehicleSoc          float64 `json:"vehicleSoc"`
+	VehicleRange        float64 `json:"vehicleRange"`
+	LimitSoc            int     `json:"limitSoc"`
+}
+
+// SiteState is the (subset of) payload returned by GET /api/state.
+type SiteState struct {
+	SiteTitle  string
+	HomePower  float64
+	PvPower    float64
+	GridPower  float64
+	BatterySoc float64
+	Loadpoints []LoadpointState
+}
+
+type gridBlock struct {
+	Power float64 `json:"power"`
+}
+
+type batteryBlock struct {
+	Soc float64 `json:"soc"`
+}
+
+// rawSiteState is the wire-level representation. evcc returns the state
+// object directly (no result envelope) at /api/state.
+type rawSiteState struct {
+	SiteTitle  string           `json:"siteTitle"`
+	HomePower  float64          `json:"homePower"`
+	PvPower    float64          `json:"pvPower"`
+	Grid       gridBlock        `json:"grid"`
+	Battery    batteryBlock     `json:"battery"`
+	Loadpoints []LoadpointState `json:"loadpoints"`
+}
+
+// State returns the full evcc site state.
+func (c *Client) State(ctx context.Context) (SiteState, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/state", nil)
+	if err != nil {
+		return SiteState{}, fmt.Errorf("evcc: build state request: %w", err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return SiteState{}, fmt.Errorf("evcc: get state: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return SiteState{}, fmt.Errorf("evcc: state status %d", resp.StatusCode)
+	}
+	var raw rawSiteState
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return SiteState{}, fmt.Errorf("evcc: decode state: %w", err)
+	}
+	return SiteState{
+		SiteTitle:  raw.SiteTitle,
+		HomePower:  raw.HomePower,
+		PvPower:    raw.PvPower,
+		GridPower:  raw.Grid.Power,
+		BatterySoc: raw.Battery.Soc,
+		Loadpoints: raw.Loadpoints,
+	}, nil
+}
+
+// ActiveLoadpoint picks the loadpoint to act on:
+//  1. one currently charging,
+//  2. else one with a connected vehicle,
+//  3. else the first loadpoint (single-loadpoint setups / status views).
+//
+// Returns false only if the slice is empty.
+func ActiveLoadpoint(lps []LoadpointState) (LoadpointState, bool) {
+	if len(lps) == 0 {
+		return LoadpointState{}, false
+	}
+	for _, lp := range lps {
+		if lp.Charging {
+			return lp, true
+		}
+	}
+	for _, lp := range lps {
+		if lp.Connected {
+			return lp, true
+		}
+	}
+	return lps[0], true
+}

@@ -1,0 +1,12 @@
+# Go
+/bin/
+*.test
+*.out
+
+# Local data
+/data/
+
+# Editors
+.DS_Store
+.idea/
+.vscode/

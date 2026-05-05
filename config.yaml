@@ -1,0 +1,12 @@
+server:
+  addr: ":8080"
+evcc:
+  baseUrl: "http://evcc.local:7070"
+chargers:
+  - name: warp1
+    type: warp
+    baseUrl: "http://warp1.local"
+users:
+  - name: tobi
+    car: etron
+    charger: warp1
