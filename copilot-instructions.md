@@ -102,8 +102,9 @@ Response envelope (always):
 | `GET /api/evcc/enable`      | `charger=<name>`, `enable=true\|false`      | `user=<name>`  |
 | `GET /api/evcc/maxcurrent`  | `charger=<name>`, `current=<int 6..32>`     | —              |
 
-`status` returns: `{ charger, state, mode, connected, charging, enabled,
-maxCurrent, chargePower, phases, car: { id, title, user, soc, range } }`.
+`status` returns: `{ charger, state, enabled, maxCurrent }` and is
+sourced **directly from the charger** via `Charger.Status` (it does not
+call evcc).
 `state` is the IEC 61851 letter (`A`/`B`/`C`/...) so evcc's `custom` charger
 type can read it directly via `jq: .data.state`.
 
@@ -150,7 +151,6 @@ type Status struct {
     Enabled    bool   `json:"enabled"`
     MaxCurrent int    `json:"maxCurrent"`
     State      string `json:"state,omitempty"` // IEC 61851 letter (A..F)
-    CarID      string `json:"carId,omitempty"`
 }
 ```
 

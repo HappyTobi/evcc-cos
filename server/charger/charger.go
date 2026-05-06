@@ -13,7 +13,6 @@ type Status struct {
 	Enabled    bool   `json:"enabled"`
 	MaxCurrent int    `json:"maxCurrent"`
 	State      string `json:"state,omitempty"` // IEC 61851 letter (A..F) when known
-	CarID      string `json:"carId,omitempty"`
 }
 
 // Charger is the abstraction every supported charger must implement.

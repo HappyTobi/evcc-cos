@@ -56,7 +56,7 @@ func (f *fakeCharger) MaxCurrent(_ context.Context, amps int) error {
 
 func newTestServer(t *testing.T) (*httptest.Server, *fakeCharger) {
 	t.Helper()
-	fc := &fakeCharger{name: "warp1", enabled: true, maxCurrent: 16}
+	fc := &fakeCharger{name: "warp1", enabled: true, maxCurrent: 16, state: "C"}
 	cfg := config.Default()
 	cfg.Chargers = []charger.Config{{
 		Name: "warp1", Type: "warp", BaseURL: "http://x",
@@ -110,8 +110,8 @@ func TestStatusEndpoint(t *testing.T) {
 	if !body.OK || body.Data.Charger != "warp1" || body.Data.State != "C" {
 		t.Fatalf("unexpected: %+v", body)
 	}
-	if body.Data.Car.User != "tobi" || body.Data.Car.Title != "Audi Q6" || body.Data.Car.Soc != 42 {
-		t.Fatalf("unexpected car: %+v", body.Data.Car)
+	if !body.Data.Enabled || body.Data.MaxCurrent != 16 {
+		t.Fatalf("unexpected status data: %+v", body.Data)
 	}
 }
 
