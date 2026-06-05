@@ -30,15 +30,35 @@ type EvccConfig struct {
 	BaseURL string `yaml:"baseUrl"`
 }
 
-// User maps an identity (used in the ?user= API query) to the car id evcc
+// User maps an identity (used in the ?user= API query) to the car evcc
 // reports for the connected vehicle and the charger that user uses. The
 // user name is what gets passed to the charger for per-user actions (e.g.
 // WARP NFC tag injection). HTTP credentials for the charger live on the
 // charger config itself, not here.
+//
+// Selector controls which evcc LoadpointState field User.Car is matched
+// against: SelectorID (default) compares against vehicleName, SelectorTitle
+// compares against vehicleTitle.
 type User struct {
-	Name    string `yaml:"name"`
-	Car     string `yaml:"car"`
-	Charger string `yaml:"charger"`
+	Name     string `yaml:"name"`
+	Car      string `yaml:"car"`
+	Charger  string `yaml:"charger"`
+	Selector string `yaml:"selector,omitempty"`
+}
+
+// Allowed values for User.Selector.
+const (
+	SelectorID    = "id"
+	SelectorTitle = "title"
+)
+
+// EffectiveSelector returns the selector to use for u, defaulting to
+// SelectorID when unset.
+func (u *User) EffectiveSelector() string {
+	if u == nil || u.Selector == "" {
+		return SelectorID
+	}
+	return u.Selector
 }
 
 // Holder atomically holds the active *Config.
@@ -106,6 +126,12 @@ func Validate(cfg *Config) error {
 		if u.Charger != "" && !known[u.Charger] {
 			return fmt.Errorf("config: users[%d].charger %q not declared in chargers", i, u.Charger)
 		}
+		switch u.Selector {
+		case "", SelectorID, SelectorTitle:
+		default:
+			return fmt.Errorf("config: users[%d].selector %q must be %q or %q",
+				i, u.Selector, SelectorID, SelectorTitle)
+		}
 	}
 	return nil
 }
@@ -125,13 +151,44 @@ func (c *Config) FindUser(name string) *User {
 }
 
 // FindUserByCar returns the user that owns the given evcc vehicle id.
+// It only considers users whose selector resolves to SelectorID.
 func (c *Config) FindUserByCar(carID string) *User {
 	if c == nil || carID == "" {
 		return nil
 	}
 	for i := range c.Users {
-		if eqFold(c.Users[i].Car, carID) {
-			return &c.Users[i]
+		u := &c.Users[i]
+		if u.EffectiveSelector() != SelectorID {
+			continue
+		}
+		if eqFold(u.Car, carID) {
+			return u
+		}
+	}
+	return nil
+}
+
+// FindUserByVehicle returns the user matching the given evcc loadpoint
+// vehicle fields. Each user is compared using its EffectiveSelector:
+// SelectorID matches against vehicleName, SelectorTitle against vehicleTitle.
+func (c *Config) FindUserByVehicle(vehicleName, vehicleTitle string) *User {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Users {
+		u := &c.Users[i]
+		var candidate string
+		switch u.EffectiveSelector() {
+		case SelectorTitle:
+			candidate = vehicleTitle
+		default:
+			candidate = vehicleName
+		}
+		if candidate == "" {
+			continue
+		}
+		if eqFold(u.Car, candidate) {
+			return u
 		}
 	}
 	return nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/HappyTobi/evcc-cos/server/charger"
@@ -113,6 +114,152 @@ func TestStatusEndpoint(t *testing.T) {
 	if !body.Data.Enabled || body.Data.MaxCurrent != 16 {
 		t.Fatalf("unexpected status data: %+v", body.Data)
 	}
+	if body.Data.Vehicle == nil || !body.Data.Vehicle.Connected ||
+		body.Data.Vehicle.ID != "etron" || body.Data.Vehicle.Title != "Audi Q6" ||
+		body.Data.Vehicle.Loadpoint != "Warp1" {
+		t.Fatalf("unexpected vehicle: %+v", body.Data.Vehicle)
+	}
+	if body.Data.Match == nil || !body.Data.Match.Matched ||
+		body.Data.Match.User != "tobi" || body.Data.Match.UserCar != "etron" ||
+		body.Data.Match.UserCharger != "warp1" || body.Data.Match.UserSelector != "id" {
+		t.Fatalf("unexpected match: %+v", body.Data.Match)
+	}
+}
+
+// helper to drive /status with a customizable evcc state + user config.
+func runStatus(t *testing.T, users []config.User, lps []evcc.LoadpointState, query string) StatusData {
+	t.Helper()
+	fc := &fakeCharger{name: "warp1", enabled: true, maxCurrent: 16, state: "C"}
+	cfg := config.Default()
+	cfg.Chargers = []charger.Config{{Name: "warp1", Type: "warp", BaseURL: "http://x"}}
+	cfg.Users = users
+	deps := Deps{
+		Cfg:      config.NewHolder(cfg),
+		Evcc:     &fakeEvcc{state: evcc.SiteState{Loadpoints: lps}},
+		Chargers: map[string]charger.Charger{"warp1": fc},
+	}
+	mux := http.NewServeMux()
+	Register(mux, deps)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/api/evcc/status?" + query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	var body struct {
+		OK   bool       `json:"ok"`
+		Data StatusData `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Data
+}
+
+func TestStatusMatchUnknownVehicle(t *testing.T) {
+	data := runStatus(t,
+		[]config.User{{Name: "tobi", Car: "etron", Charger: "warp1"}},
+		[]evcc.LoadpointState{{
+			Title: "Warp1", Connected: true,
+			VehicleID: "stranger", VehicleTitle: "Some Other Car",
+		}},
+		"charger=warp1",
+	)
+	if data.Vehicle == nil || data.Vehicle.ID != "stranger" {
+		t.Fatalf("vehicle: %+v", data.Vehicle)
+	}
+	if data.Match == nil || data.Match.Matched || data.Match.User != "" ||
+		!strings.Contains(data.Match.Reason, "no user configured") {
+		t.Fatalf("match: %+v", data.Match)
+	}
+}
+
+func TestStatusMatchWrongCharger(t *testing.T) {
+	data := runStatus(t,
+		[]config.User{{Name: "tobi", Car: "etron", Charger: "warp2"}}, // warp2, not warp1
+		[]evcc.LoadpointState{{
+			Title: "Warp1", Connected: true,
+			VehicleID: "etron", VehicleTitle: "Audi Q6",
+		}},
+		"charger=warp1",
+	)
+	if data.Match == nil || data.Match.Matched {
+		t.Fatalf("expected unmatched: %+v", data.Match)
+	}
+	if data.Match.User != "tobi" || data.Match.UserCharger != "warp2" {
+		t.Fatalf("expected user/charger info: %+v", data.Match)
+	}
+	if !strings.Contains(data.Match.Reason, `"warp2"`) ||
+		!strings.Contains(data.Match.Reason, `"warp1"`) {
+		t.Fatalf("reason should mention both chargers: %q", data.Match.Reason)
+	}
+}
+
+func TestStatusMatchNoVehicle(t *testing.T) {
+	data := runStatus(t,
+		[]config.User{{Name: "tobi", Car: "etron", Charger: "warp1"}},
+		[]evcc.LoadpointState{{Title: "Warp1", Connected: false}},
+		"charger=warp1",
+	)
+	if data.Match == nil || data.Match.Matched || data.Match.Reason != "no vehicle connected" {
+		t.Fatalf("match: %+v", data.Match)
+	}
+}
+
+func TestStatusMatchConnectedUnknownVehicle(t *testing.T) {
+	// evcc reports a connected vehicle but no id/title (e.g. unknown VIN).
+	data := runStatus(t,
+		[]config.User{{Name: "tobi", Car: "etron", Charger: "warp1"}},
+		[]evcc.LoadpointState{{Title: "Warp1", Connected: true}},
+		"charger=warp1",
+	)
+	if data.Vehicle == nil || !data.Vehicle.Connected ||
+		data.Vehicle.Loadpoint != "Warp1" ||
+		data.Vehicle.ID != "" || data.Vehicle.Title != "" {
+		t.Fatalf("vehicle: %+v", data.Vehicle)
+	}
+	if data.Match == nil || data.Match.Matched ||
+		!strings.Contains(data.Match.Reason, `"Warp1"`) ||
+		!strings.Contains(data.Match.Reason, "unknown vehicle") {
+		t.Fatalf("match: %+v", data.Match)
+	}
+}
+
+func TestStatusMatchTitleSelector(t *testing.T) {
+	data := runStatus(t,
+		[]config.User{{
+			Name: "alex", Car: "Audi Q6", Charger: "warp1",
+			Selector: config.SelectorTitle,
+		}},
+		[]evcc.LoadpointState{{
+			Title: "Warp1", Connected: true,
+			VehicleID: "vin-xyz", VehicleTitle: "Audi Q6",
+		}},
+		"charger=warp1",
+	)
+	if data.Match == nil || !data.Match.Matched ||
+		data.Match.User != "alex" || data.Match.UserSelector != "title" {
+		t.Fatalf("match: %+v", data.Match)
+	}
+}
+
+func TestStatusMatchNoLoadpoint(t *testing.T) {
+	data := runStatus(t,
+		[]config.User{{Name: "tobi", Car: "etron", Charger: "warp1"}},
+		nil, // no loadpoints from evcc
+		"charger=warp1",
+	)
+	if data.Vehicle != nil {
+		t.Fatalf("vehicle should be nil: %+v", data.Vehicle)
+	}
+	if data.Match == nil || data.Match.Matched ||
+		!strings.Contains(data.Match.Reason, "no evcc loadpoint") {
+		t.Fatalf("match: %+v", data.Match)
+	}
 }
 
 func TestStatusMissingCharger(t *testing.T) {
@@ -167,6 +314,43 @@ func TestEnableResolvesUserFromVehicle(t *testing.T) {
 	}
 	if fc.lastUser != "tobi" {
 		t.Errorf("lastUser=%q, want tobi (resolved via vehicle)", fc.lastUser)
+	}
+}
+
+func TestEnableResolvesUserFromVehicleTitle(t *testing.T) {
+	fc := &fakeCharger{name: "warp1", enabled: false, maxCurrent: 16, state: "B"}
+	cfg := config.Default()
+	cfg.Chargers = []charger.Config{{Name: "warp1", Type: "warp", BaseURL: "http://x"}}
+	cfg.Users = []config.User{{
+		Name: "tobi", Car: "Audi Q6", Charger: "warp1", Selector: config.SelectorTitle,
+	}}
+	deps := Deps{
+		Cfg: config.NewHolder(cfg),
+		Evcc: &fakeEvcc{state: evcc.SiteState{
+			Loadpoints: []evcc.LoadpointState{{
+				Title:        "Warp1",
+				Connected:    true,
+				VehicleID:    "vin-unmatched",
+				VehicleTitle: "Audi Q6",
+			}},
+		}},
+		Chargers: map[string]charger.Charger{"warp1": fc},
+	}
+	mux := http.NewServeMux()
+	Register(mux, deps)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/evcc/enable?charger=warp1&enable=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if fc.lastUser != "tobi" {
+		t.Errorf("lastUser=%q, want tobi (resolved via vehicleTitle)", fc.lastUser)
 	}
 }
 

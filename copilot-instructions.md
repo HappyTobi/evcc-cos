@@ -175,15 +175,18 @@ chargers:
     password: secret                  # optional HTTP digest password
 users:
   - name: tobi                        # used in ?user=<name>; also WARP NFC user
-    car: tobi-id3                     # evcc vehicle id (loadpoint vehicleName)
+    car: tobi-id3                     # value matched against the evcc loadpoint
     charger: warp1                    # which charger this user uses
+    selector: id                      # optional: id (default) → vehicleName,
+                                      #           title       → vehicleTitle
 ```
 
 Charger HTTP credentials live on the charger config; user entries map an
-evcc vehicle id to a charger and to the username used for per-user
-actions (e.g. WARP NFC tag injection). `Validate()` rejects users that
-reference an undeclared charger. Use `config.FindUser(name)` /
-`config.FindUserByCar(id)` for lookups.
+evcc vehicle (by id or title) to a charger and to the username used for
+per-user actions (e.g. WARP NFC tag injection). `Validate()` rejects
+users that reference an undeclared charger or use an unknown selector
+value. Use `config.FindUser(name)` /
+`config.FindUserByVehicle(vehicleName, vehicleTitle)` for lookups.
 
 The `config.Holder` type uses `atomic.Pointer[Config]` and is wired through
 `routes.Deps` so a hot-reload story is a non-breaking addition. **Current
