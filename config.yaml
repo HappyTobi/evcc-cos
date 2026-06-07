@@ -10,3 +10,6 @@ users:
   - name: tobi
     car: etron
     charger: warp1
+    # selector: id   # how `car` is matched against the evcc loadpoint:
+    #                #   id    (default) → vehicleName
+    #                #   title           → vehicleTitle

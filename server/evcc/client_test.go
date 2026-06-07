@@ -114,3 +114,65 @@ func TestStateParsesRealPayload(t *testing.T) {
 		t.Errorf("loadpoint: %+v", lp)
 	}
 }
+
+// Real-shape evcc loadpoint payload (auto-generated db:XX names, lots of
+// extra fields). Regression guard for the field-mapping the upstream uses
+// in the wild — confirms vehicleName/vehicleTitle still land on
+// VehicleID/VehicleTitle even when surrounded by many sibling fields.
+const sampleStateFull = `{
+  "siteTitle": "Home",
+  "homePower": 2547,
+  "pvPower": 0,
+  "grid": {"power": -1},
+  "battery": {"soc": 83},
+  "loadpoints": [{
+    "batteryBoost": false,
+    "chargerStatusReason": "unknown",
+    "charging": false,
+    "connected": true,
+    "enabled": true,
+    "maxCurrent": 16,
+    "minCurrent": 7,
+    "mode": "now",
+    "name": "db:12",
+    "offeredCurrent": 16,
+    "phasesActive": 3,
+    "phasesConfigured": 3,
+    "title": "Warp",
+    "vehicleClimaterActive": null,
+    "vehicleDetectionActive": false,
+    "vehicleLimitSoc": 0,
+    "vehicleName": "db:13",
+    "vehicleOdometer": 0,
+    "vehicleRange": 0,
+    "vehicleSoc": 0,
+    "vehicleTitle": "Audi",
+    "vehicleWelcomeActive": false
+  }]
+}`
+
+func TestStateParsesFullLoadpointPayload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(sampleStateFull))
+	}))
+	defer srv.Close()
+
+	st, err := New(srv.URL).State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Loadpoints) != 1 {
+		t.Fatalf("loadpoints = %d", len(st.Loadpoints))
+	}
+	lp := st.Loadpoints[0]
+	if lp.Title != "Warp" || !lp.Connected {
+		t.Errorf("loadpoint header: %+v", lp)
+	}
+	if lp.VehicleID != "db:13" {
+		t.Errorf("VehicleID = %q, want db:13", lp.VehicleID)
+	}
+	if lp.VehicleTitle != "Audi" {
+		t.Errorf("VehicleTitle = %q, want Audi", lp.VehicleTitle)
+	}
+}

@@ -82,6 +82,39 @@ func TestFindUserAndByCar(t *testing.T) {
 	}
 }
 
+func TestFindUserByVehicleSelector(t *testing.T) {
+	cfg := &Config{Users: []User{
+		{Name: "Tobi", Car: "etron"},                            // default → id
+		{Name: "alex", Car: "Tesla Model Y", Selector: "title"}, // title selector
+		{Name: "sam", Car: "id3", Selector: SelectorID},         // explicit id
+	}}
+	if u := cfg.FindUserByVehicle("etron", "Audi Q6"); u == nil || u.Name != "Tobi" {
+		t.Errorf("default id selector: %+v", u)
+	}
+	if u := cfg.FindUserByVehicle("vin123", "Tesla Model Y"); u == nil || u.Name != "alex" {
+		t.Errorf("title selector: %+v", u)
+	}
+	if u := cfg.FindUserByVehicle("id3", "VW ID.3"); u == nil || u.Name != "sam" {
+		t.Errorf("explicit id selector: %+v", u)
+	}
+	// Title-selector user must not match by id, even if values collide.
+	if u := cfg.FindUserByVehicle("Tesla Model Y", ""); u != nil {
+		t.Errorf("title-selector user matched by id: %+v", u)
+	}
+	// FindUserByCar must skip title-selector users.
+	if u := cfg.FindUserByCar("Tesla Model Y"); u != nil {
+		t.Errorf("FindUserByCar matched title-selector user: %+v", u)
+	}
+}
+
+func TestValidateRejectsUnknownSelector(t *testing.T) {
+	cfg := Default()
+	cfg.Users = []User{{Name: "tobi", Car: "Audi", Selector: "vin"}}
+	if err := Validate(cfg); err == nil {
+		t.Fatal("expected error for unknown selector")
+	}
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
 		t.Fatal("expected error for missing file")

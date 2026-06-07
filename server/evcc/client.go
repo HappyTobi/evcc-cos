@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -90,10 +92,18 @@ func (c *Client) State(ctx context.Context) (SiteState, error) {
 	if resp.StatusCode/100 != 2 {
 		return SiteState{}, fmt.Errorf("evcc: state status %d", resp.StatusCode)
 	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return SiteState{}, fmt.Errorf("evcc: read state body: %w", err)
+	}
 	var raw rawSiteState
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.Unmarshal(body, &raw); err != nil {
 		return SiteState{}, fmt.Errorf("evcc: decode state: %w", err)
 	}
+	// Diagnostic: per-loadpoint vehicle fields straight from the raw JSON.
+	// This lets us tell apart "evcc returned them empty" from "we parsed
+	// them wrong" the next time a status call disagrees with the browser.
+	logRawLoadpointVehicles(body)
 	return SiteState{
 		SiteTitle:  raw.SiteTitle,
 		HomePower:  raw.HomePower,
@@ -102,6 +112,32 @@ func (c *Client) State(ctx context.Context) (SiteState, error) {
 		BatterySoc: raw.Battery.Soc,
 		Loadpoints: raw.Loadpoints,
 	}, nil
+}
+
+// logRawLoadpointVehicles decodes only the loadpoints[] vehicle fields from
+// the raw evcc JSON and emits one debug log line per loadpoint. It is a
+// no-op when slog debug is off, except for the JSON re-decode cost.
+func logRawLoadpointVehicles(body []byte) {
+	if !slog.Default().Enabled(nil, slog.LevelDebug) {
+		return
+	}
+	var probe struct {
+		Loadpoints []map[string]any `json:"loadpoints"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil {
+		return
+	}
+	for i, lp := range probe.Loadpoints {
+		slog.Debug("evcc raw loadpoint vehicle fields",
+			"index", i,
+			"title", lp["title"],
+			"connected", lp["connected"],
+			"charging", lp["charging"],
+			"vehicleName", lp["vehicleName"],
+			"vehicleTitle", lp["vehicleTitle"],
+			"vehicleDetectionActive", lp["vehicleDetectionActive"],
+		)
+	}
 }
 
 // ActiveLoadpoint picks the loadpoint to act on:

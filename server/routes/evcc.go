@@ -45,11 +45,42 @@ func Register(mux *http.ServeMux, d Deps) {
 // /status is sourced from the charger directly (Charger.Status), not from
 // evcc. `state` is the IEC 61851 letter (A..F) reported by the charger so
 // evcc's `custom` charger can read it via `jq: .data.state`.
+//
+// Vehicle and Match are best-effort and populated from the evcc loadpoint
+// matching this charger. They are omitted when evcc is unreachable; Match
+// always explains via Reason why a configured user could not be paired
+// (e.g. wrong charger, unknown vehicle, no vehicle connected).
 type StatusData struct {
-	Charger    string `json:"charger"`
-	State      string `json:"state,omitempty"`
-	Enabled    bool   `json:"enabled"`
-	MaxCurrent int    `json:"maxCurrent"`
+	Charger    string       `json:"charger"`
+	State      string       `json:"state,omitempty"`
+	Enabled    bool         `json:"enabled"`
+	MaxCurrent int          `json:"maxCurrent"`
+	Vehicle    *VehicleInfo `json:"vehicle,omitempty"`
+	Match      *MatchInfo   `json:"match,omitempty"`
+}
+
+// VehicleInfo describes the vehicle evcc reports on the matched loadpoint.
+// Loadpoint is the evcc-side loadpoint title (i.e. the charger evcc sees
+// the vehicle on). ID and Title are always present so callers can tell
+// the difference between "evcc has no vehicle info" and "evcc never
+// returned this field".
+type VehicleInfo struct {
+	Loadpoint string `json:"loadpoint,omitempty"`
+	Connected bool   `json:"connected"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+}
+
+// MatchInfo describes how the connected vehicle maps to a configured user.
+// Matched is true only when a user is configured for both the vehicle
+// (via its selector) and this charger. Reason is set when Matched is false.
+type MatchInfo struct {
+	Matched      bool   `json:"matched"`
+	User         string `json:"user,omitempty"`
+	UserCar      string `json:"userCar,omitempty"`
+	UserCharger  string `json:"userCharger,omitempty"`
+	UserSelector string `json:"userSelector,omitempty"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 var (
@@ -123,12 +154,100 @@ func (d Deps) status(w http.ResponseWriter, r *http.Request) {
 		utils.WriteErr(w, http.StatusBadGateway, cerr)
 		return
 	}
-	utils.WriteOK(w, StatusData{
+	data := StatusData{
 		Charger:    rs.cfgName,
 		State:      st.State,
 		Enabled:    st.Enabled,
 		MaxCurrent: st.MaxCurrent,
-	})
+	}
+	// Best-effort: attach vehicle + user match info from evcc. We don't
+	// fail the status call when evcc is down — charger state stays useful.
+	if site, serr := d.Evcc.State(r.Context()); serr == nil {
+		lp, found := findLoadpoint(site.Loadpoints, rs.cfgName)
+		if found {
+			slog.Debug("status: evcc loadpoint resolved",
+				"charger", rs.cfgName,
+				"loadpoint", lp.Title,
+				"connected", lp.Connected,
+				"charging", lp.Charging,
+				"vehicleName", lp.VehicleID,
+				"vehicleTitle", lp.VehicleTitle,
+			)
+		} else {
+			titles := make([]string, 0, len(site.Loadpoints))
+			for _, l := range site.Loadpoints {
+				titles = append(titles, l.Title)
+			}
+			slog.Debug("status: no evcc loadpoint matched",
+				"charger", rs.cfgName, "available", titles)
+		}
+		data.Vehicle, data.Match = d.describeMatch(rs.cfgName, lp, found)
+	} else {
+		slog.Debug("status: evcc state unavailable", "charger", rs.cfgName, "err", serr)
+	}
+	utils.WriteOK(w, data)
+}
+
+// findLoadpoint returns the loadpoint whose title matches the charger name.
+func findLoadpoint(lps []evcc.LoadpointState, chargerName string) (evcc.LoadpointState, bool) {
+	for _, lp := range lps {
+		if strings.EqualFold(lp.Title, chargerName) {
+			return lp, true
+		}
+	}
+	return evcc.LoadpointState{}, false
+}
+
+// describeMatch builds the Vehicle and Match sections of /status for the
+// given charger and loadpoint state.
+func (d Deps) describeMatch(chargerName string, lp evcc.LoadpointState, hasLp bool) (*VehicleInfo, *MatchInfo) {
+	if !hasLp {
+		return nil, &MatchInfo{
+			Matched: false,
+			Reason:  fmt.Sprintf("no evcc loadpoint titled %q", chargerName),
+		}
+	}
+	vehicle := &VehicleInfo{
+		Loadpoint: lp.Title,
+		Connected: lp.Connected,
+		ID:        lp.VehicleID,
+		Title:     lp.VehicleTitle,
+	}
+	if !lp.Connected && lp.VehicleID == "" && lp.VehicleTitle == "" {
+		return vehicle, &MatchInfo{Matched: false, Reason: "no vehicle connected"}
+	}
+	if lp.VehicleID == "" && lp.VehicleTitle == "" {
+		return vehicle, &MatchInfo{
+			Matched: false,
+			Reason: fmt.Sprintf(
+				"vehicle connected to loadpoint %q but evcc reports no vehicleName/vehicleTitle (unknown vehicle)",
+				lp.Title),
+		}
+	}
+
+	cfg := d.Cfg.Get()
+	u := cfg.FindUserByVehicle(lp.VehicleID, lp.VehicleTitle)
+	if u == nil {
+		return vehicle, &MatchInfo{
+			Matched: false,
+			Reason: fmt.Sprintf(
+				"no user configured for vehicle (id=%q title=%q) on loadpoint %q",
+				lp.VehicleID, lp.VehicleTitle, lp.Title),
+		}
+	}
+	info := &MatchInfo{
+		User:         u.Name,
+		UserCar:      u.Car,
+		UserCharger:  u.Charger,
+		UserSelector: u.EffectiveSelector(),
+	}
+	if u.Charger != "" && !strings.EqualFold(u.Charger, chargerName) {
+		info.Reason = fmt.Sprintf("user %q is configured for charger %q, not %q",
+			u.Name, u.Charger, chargerName)
+		return vehicle, info
+	}
+	info.Matched = true
+	return vehicle, info
 }
 
 func (d Deps) enabled(w http.ResponseWriter, r *http.Request) {
@@ -218,8 +337,8 @@ func (d Deps) resolveUser(chargerName, queryUser string, lp evcc.LoadpointState)
 	if queryUser != "" {
 		u = cfg.FindUser(queryUser)
 	}
-	if u == nil && lp.VehicleID != "" {
-		u = cfg.FindUserByCar(lp.VehicleID)
+	if u == nil && (lp.VehicleID != "" || lp.VehicleTitle != "") {
+		u = cfg.FindUserByVehicle(lp.VehicleID, lp.VehicleTitle)
 	}
 	if u == nil {
 		return queryUser
