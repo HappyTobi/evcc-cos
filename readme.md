@@ -9,6 +9,15 @@ with NFC-tag-based user identification).
 evcc-cos is meant to be registered with evcc as a **`custom` charger** so
 evcc can drive the warp charger through it.
 
+## Dashboard
+
+A built-in status dashboard is served at the root path (`/`). It shows the
+live charger and vehicle state, the matched user, charging speed over the
+last hour, recent logs, the build version, and a quick link to the
+configured evcc instance — with a light/dark theme toggle.
+
+![evcc-cos dashboard](assets/dashboard.png)
+
 ## Features
 
 - One unified HTTP API for every supported charger

@@ -1,0 +1,6 @@
+# Python deps for scripts/prepare_car_images.py (the `make images` target).
+# Pillow 12+ reads AVIF natively, so no separate avif plugin is required.
+pillow>=11
+rembg>=2.0.50
+onnxruntime>=1.17
+numpy>=1.26
