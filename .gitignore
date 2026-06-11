@@ -3,6 +3,10 @@
 *.test
 *.out
 
+# Python (image prep pipeline)
+/.venv/
+__pycache__/
+
 # Local data
 /data/
 

@@ -13,6 +13,8 @@ import (
 	"github.com/HappyTobi/evcc-cos/server/charger"
 	"github.com/HappyTobi/evcc-cos/server/config"
 	"github.com/HappyTobi/evcc-cos/server/evcc"
+	"github.com/HappyTobi/evcc-cos/server/logbuffer"
+	"github.com/HappyTobi/evcc-cos/server/powerhistory"
 	"github.com/HappyTobi/evcc-cos/server/utils"
 )
 
@@ -26,18 +28,31 @@ type Deps struct {
 	Cfg      *config.Holder
 	Evcc     EvccClient
 	Chargers map[string]charger.Charger
+	// Logs is the in-memory log buffer surfaced on the status web page. It
+	// may be nil (e.g. in tests), in which case the logs endpoint returns
+	// an empty list.
+	Logs *logbuffer.Buffer
+	// Power is the rolling charge-power history surfaced on the status web
+	// page. It may be nil (e.g. in tests), in which case the power endpoint
+	// returns an empty series.
+	Power *powerhistory.History
 }
 
 // Register attaches all HTTP handlers to mux under /api/evcc/*.
 //
 // All endpoints accept ?charger=<name> to identify which configured charger
 // to act on. Names are matched case-insensitively against config.chargers[].name.
+//
+// The status web page and its backing endpoints are also registered (see
+// registerWeb): GET / serves the dashboard, GET /assets/* its static files,
+// and GET /api/web/* the JSON it polls.
 func Register(mux *http.ServeMux, d Deps) {
 	const prefix = "/api/evcc"
 	mux.HandleFunc("GET "+prefix+"/status", d.status)
 	mux.HandleFunc("GET "+prefix+"/enabled", d.enabled)
 	mux.HandleFunc("GET "+prefix+"/enable", d.enable)
 	mux.HandleFunc("GET "+prefix+"/maxcurrent", d.maxCurrent)
+	d.registerWeb(mux)
 }
 
 // StatusData is the response body of /status.

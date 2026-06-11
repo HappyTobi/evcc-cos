@@ -8,8 +8,16 @@ RUN go mod download || true
 COPY server/ ./server/
 ARG TARGETOS
 ARG TARGETARCH
+ARG VERSION=docker
+ARG COMMIT=none
+ARG DATE=unknown
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags="-s -w" -o /out/evcc-cos ./server
+    go build -trimpath \
+    -ldflags="-s -w \
+      -X github.com/HappyTobi/evcc-cos/server/version.Version=${VERSION} \
+      -X github.com/HappyTobi/evcc-cos/server/version.Commit=${COMMIT} \
+      -X github.com/HappyTobi/evcc-cos/server/version.Date=${DATE}" \
+    -o /out/evcc-cos ./server
 
 # --- runtime ---
 FROM gcr.io/distroless/static-debian12

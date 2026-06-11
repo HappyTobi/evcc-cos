@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>evcc-cos · charger status</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23ff5c00'/%3E%3Ctext x='50' y='68' font-size='54' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #0b0b0f;
+      --bg-elev: #15151b;
+      --bg-elev-2: #1c1c24;
+      --border: #26262f;
+      --text: #f2f2f5;
+      --muted: #8a8a93;
+      --accent: #ff5c00;
+      --accent-soft: rgba(255, 92, 0, 0.14);
+      --green: #37e08a;
+      --red: #ff5470;
+      --amber: #ffb454;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+      --radius: 18px;
+    }
+    [data-theme="light"] {
+      --bg: #f4f4f7;
+      --bg-elev: #ffffff;
+      --bg-elev-2: #f0f0f4;
+      --border: #e2e2e9;
+      --text: #16161a;
+      --muted: #6c6c78;
+      --accent: #ff5c00;
+      --accent-soft: rgba(255, 92, 0, 0.1);
+      --green: #14a85c;
+      --red: #d63a55;
+      --amber: #c5780a;
+      --shadow: 0 18px 50px rgba(20, 20, 30, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.3s ease, color 0.3s ease;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 80px; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; margin-bottom: 28px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), #ff8a3d);
+      display: grid; place-items: center; font-size: 20px;
+      box-shadow: 0 8px 22px var(--accent-soft);
+    }
+    .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
+    .brand small { color: var(--muted); font-size: 12px; display: block; }
+
+    .theme-toggle {
+      border: 1px solid var(--border); background: var(--bg-elev);
+      color: var(--text); border-radius: 999px; padding: 8px 14px;
+      cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 8px;
+      transition: border-color 0.2s ease, transform 0.1s ease;
+    }
+    .theme-toggle:hover { border-color: var(--accent); }
+    .theme-toggle:active { transform: scale(0.97); }
+
+    .header-actions { display: flex; align-items: center; gap: 10px; position: relative; }
+    .settings-panel {
+      position: absolute; top: calc(100% + 10px); right: 0; z-index: 20;
+      width: 280px; background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px;
+      display: none;
+    }
+    .settings-panel.open { display: block; }
+    .settings-panel h4 { margin: 0 0 12px; font-size: 14px; letter-spacing: -0.01em; }
+    .settings-field { margin-bottom: 14px; }
+    .settings-field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .settings-field input[type="text"] {
+      width: 100%; box-sizing: border-box; padding: 8px 10px;
+      background: var(--bg-elev-2); border: 1px solid var(--border);
+      border-radius: 10px; color: var(--text); font-size: 14px;
+    }
+    .settings-field input[type="text"]:focus { outline: none; border-color: var(--accent); }
+    .car-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .car-option {
+      border: 1px solid var(--border); background: var(--bg-elev-2);
+      border-radius: 10px; padding: 8px; cursor: pointer; text-align: center;
+      transition: border-color 0.2s ease;
+    }
+    .car-option:hover { border-color: var(--accent); }
+    .car-option.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .car-option img { width: 100%; height: 46px; object-fit: contain; display: block; color: var(--text); }
+    .car-option span { display: block; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+    .hero {
+      background: radial-gradient(120% 140% at 80% -20%, var(--accent-soft), transparent 60%), var(--bg-elev);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 26px; box-shadow: var(--shadow);
+      display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: center;
+      margin-bottom: 22px;
+    }
+    .hero-copy .eyebrow {
+      color: var(--accent); font-weight: 600; font-size: 12px;
+      text-transform: uppercase; letter-spacing: 0.14em;
+    }
+    .hero-copy h2 { font-size: 30px; margin: 6px 0 8px; letter-spacing: -0.02em; }
+    .hero-copy p { color: var(--muted); margin: 0; max-width: 42ch; }
+    .hero-art { display: grid; place-items: center; }
+    .hero-art svg, .hero-art img { width: 100%; max-width: 420px; color: var(--text); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 22px; }
+    /* Stat cards: fit all 5 on one line on wide screens. */
+    #statCards { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    #statCards .card { padding: 14px 14px; }
+    #statCards .card .value { font-size: 19px; }
+    #statCards .card .sub { font-size: 12px; }
+    .card {
+      background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+    }
+    .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+    .card .value { font-size: 24px; font-weight: 650; margin-top: 6px; letter-spacing: -0.01em; }
+    .card .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+    a.card-link {
+      text-decoration: none; color: inherit; display: block;
+      transition: border-color 0.2s ease, transform 0.1s ease, box-shadow 0.2s ease;
+    }
+    a.card-link:hover { border-color: var(--accent); box-shadow: 0 10px 28px var(--accent-soft); }
+    a.card-link:active { transform: scale(0.99); }
+    a.card-link .value { color: var(--accent); }
+    a.card-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--bg-elev-2);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--muted); }
+    .badge.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+    .badge.ok .dot { background: var(--green); }
+    .badge.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+    .badge.bad .dot { background: var(--red); }
+    .badge.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+    .badge.warn .dot { background: var(--amber); }
+
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin: 30px 0 14px; }
+    .section-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
+    .section-head .hint { color: var(--muted); font-size: 12px; }
+
+    .tail-toggle {
+      display: inline-flex; align-items: center; gap: 7px;
+      border: 1px solid var(--border); background: var(--bg-elev);
+      color: var(--muted); border-radius: 999px; padding: 5px 12px;
+      cursor: pointer; font-size: 12px; transition: border-color 0.2s ease, color 0.2s ease;
+    }
+    .tail-toggle:hover { border-color: var(--accent); }
+    .tail-toggle[aria-pressed="true"] { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+    .tail-toggle[aria-pressed="false"] .spin { animation: none; opacity: 0.4; background: var(--muted); }
+
+    .chart-card { position: relative; padding: 16px 18px 10px; }
+    #powerChart { width: 100%; display: block; }
+    .chart-empty {
+      position: absolute; inset: 0; display: none; place-items: center;
+      color: var(--muted); font-size: 13px;
+    }
+    .chart-card.empty .chart-empty { display: grid; }
+    .chart-card.empty #powerChart { opacity: 0.15; }
+
+    .charger-row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+    .charger-row .name { font-weight: 650; font-size: 16px; }
+    .kv { display: flex; flex-direction: column; }
+    .kv .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; }
+    .kv .v { font-size: 15px; font-weight: 600; }
+
+    .logs {
+      background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    .logs-body {
+      max-height: 360px; overflow: auto; margin: 0; padding: 14px 16px;
+      font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px; line-height: 1.7;
+    }
+    .log-line { display: flex; gap: 10px; white-space: pre-wrap; word-break: break-word; }
+    .log-time { color: var(--muted); flex: 0 0 auto; }
+    .log-lvl { flex: 0 0 52px; font-weight: 700; }
+    .log-lvl.INFO { color: var(--green); }
+    .log-lvl.DEBUG { color: var(--muted); }
+    .log-lvl.WARN { color: var(--amber); }
+    .log-lvl.ERROR { color: var(--red); }
+    .log-msg { flex: 1 1 auto; }
+    .log-attrs { color: var(--muted); }
+
+    footer {
+      margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--muted); font-size: 12.5px;
+    }
+    footer code { color: var(--text); background: var(--bg-elev-2); padding: 2px 7px; border-radius: 6px; }
+    .spin { display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: 0.3; } 50% { opacity: 1; } }
+
+    @media (max-width: 980px) {
+      #statCards { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; }
+      .hero-art { order: -1; }
+      #statCards { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">⚡</div>
+        <div>
+          <h1>evcc-cos</h1>
+          <small>charger on steroids</small>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">
+          <span id="themeIcon">🌙</span><span id="themeLabel">Dark</span>
+        </button>
+        <button class="theme-toggle" id="settingsToggle" type="button" aria-label="Open settings" aria-expanded="false">
+          <span>⚙️</span><span>Settings</span>
+        </button>
+        <div class="settings-panel" id="settingsPanel" role="dialog" aria-label="Dashboard settings">
+          <h4>Vehicle</h4>
+          <div class="settings-field">
+            <label for="carTitle">Title</label>
+            <input type="text" id="carTitle" placeholder="Audi e-tron Q6" autocomplete="off" />
+          </div>
+          <div class="settings-field">
+            <label>Image</label>
+            <div class="car-options" id="carOptions">
+              <button class="car-option" type="button" data-car="audiq6" data-img="assets/audiq6.png" data-title="Audi e-tron Q6">
+                <img src="assets/audiq6.png" alt="Audi e-tron Q6" />
+                <span>Audi e-tron Q6</span>
+              </button>
+              <button class="car-option" type="button" data-car="polestar2" data-img="assets/polestar2.png" data-title="Polestar 2">
+                <img src="assets/polestar2.png" alt="Polestar 2" />
+                <span>Polestar 2</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow">Live status</div>
+        <h2 id="carHeading">Audi e-tron Q6</h2>
+        <p>Real-time view of your charger, the connected vehicle and the service build. Auto-refreshing every few seconds.</p>
+        <div style="margin-top:16px"><span class="badge" id="liveBadge"><span class="dot"></span>connecting…</span></div>
+      </div>
+      <div class="hero-art">
+        <img id="carImage" src="assets/audiq6.png" alt="Audi e-tron Q6" />
+      </div>
+    </section>
+
+    <div class="grid" id="statCards">
+      <div class="card"><div class="label">Charger</div><div class="value" id="cName">—</div><div class="sub" id="cState">state —</div></div>
+      <div class="card"><div class="label">Power state</div><div class="value" id="cEnabled">—</div><div class="sub" id="cCurrent">max — A</div></div>
+      <div class="card"><div class="label">Vehicle</div><div class="value" id="cVehicle">—</div><div class="sub" id="cVehicleSub">—</div></div>
+      <div class="card"><div class="label">User match</div><div class="value" id="cMatch">—</div><div class="sub" id="cMatchSub">—</div></div>
+      <a class="card card-link" id="cEvccLink" href="#" target="_blank" rel="noopener noreferrer" aria-disabled="true">
+        <div class="label">evcc</div>
+        <div class="value">Open ↗</div>
+        <div class="sub" id="cEvccSub">—</div>
+      </a>
+    </div>
+
+    <div class="section-head">
+      <h3>Chargers</h3>
+      <span class="hint" id="evccHint">evcc —</span>
+    </div>
+    <div class="card" id="chargerList"><div class="sub">Loading…</div></div>
+
+    <div class="section-head">
+      <h3>Charging speed · last hour</h3>
+      <span class="hint" id="powerHint">— kW now</span>
+    </div>
+    <div class="card chart-card">
+      <canvas id="powerChart" height="220" aria-label="Charging power over the last hour"></canvas>
+      <div class="chart-empty" id="powerEmpty">No charging samples yet.</div>
+    </div>
+
+    <div class="section-head">
+      <h3>Logs</h3>
+      <button class="tail-toggle" id="tailToggle" type="button" aria-pressed="true">
+        <span class="spin" id="tailSpin"></span> <span id="tailLabel">live tail on</span>
+      </button>
+    </div>
+    <div class="logs"><div class="logs-body" id="logs">Loading…</div></div>
+
+    <footer>
+      <span>Build <code id="vVersion">…</code></span>
+      <span>Commit <code id="vCommit">…</code></span>
+      <span>Built <code id="vDate">…</code></span>
+      <span id="vUpdated"></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var KEY = "evcc-cos-theme";
+      var root = document.documentElement;
+      var icon = document.getElementById("themeIcon");
+      var label = document.getElementById("themeLabel");
+
+      function applyTheme(t) {
+        root.setAttribute("data-theme", t);
+        var dark = t === "dark";
+        icon.textContent = dark ? "🌙" : "☀️";
+        label.textContent = dark ? "Dark" : "Light";
+        try { localStorage.setItem(KEY, t); } catch (e) {}
+      }
+      var saved = "dark";
+      try { saved = localStorage.getItem(KEY) || "dark"; } catch (e) {}
+      applyTheme(saved);
+      document.getElementById("themeToggle").addEventListener("click", function () {
+        applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+
+      // --- Vehicle settings (title + image), persisted in localStorage ---
+      (function initSettings() {
+        var CARS = {
+          audiq6: { img: "assets/audiq6.png", title: "Audi e-tron Q6", alt: "Audi e-tron Q6" },
+          polestar2: { img: "assets/polestar2.png", title: "Polestar 2", alt: "Polestar 2" }
+        };
+        var SKEY = "evcc-cos-car";
+        var TKEY = "evcc-cos-car-title";
+        var heading = document.getElementById("carHeading");
+        var image = document.getElementById("carImage");
+        var titleInput = document.getElementById("carTitle");
+        var options = document.getElementById("carOptions");
+        var panel = document.getElementById("settingsPanel");
+        var toggle = document.getElementById("settingsToggle");
+
+        var carKey = "audiq6";
+        try { carKey = localStorage.getItem(SKEY) || "audiq6"; } catch (e) {}
+        if (!CARS[carKey]) carKey = "audiq6";
+        var customTitle = null;
+        try { customTitle = localStorage.getItem(TKEY); } catch (e) {}
+
+        function currentTitle() {
+          return (customTitle != null && customTitle !== "") ? customTitle : CARS[carKey].title;
+        }
+        function apply() {
+          var car = CARS[carKey];
+          image.src = car.img;
+          image.alt = car.alt;
+          heading.textContent = currentTitle();
+          titleInput.placeholder = car.title;
+          if (document.activeElement !== titleInput) {
+            titleInput.value = (customTitle != null) ? customTitle : "";
+          }
+          Array.prototype.forEach.call(options.querySelectorAll(".car-option"), function (b) {
+            b.classList.toggle("selected", b.getAttribute("data-car") === carKey);
+          });
+        }
+        apply();
+
+        options.addEventListener("click", function (e) {
+          var btn = e.target.closest(".car-option");
+          if (!btn) return;
+          carKey = btn.getAttribute("data-car");
+          try { localStorage.setItem(SKEY, carKey); } catch (er) {}
+          apply();
+        });
+        titleInput.addEventListener("input", function () {
+          customTitle = titleInput.value;
+          try { localStorage.setItem(TKEY, customTitle); } catch (er) {}
+          heading.textContent = currentTitle();
+        });
+
+        function openPanel(open) {
+          panel.classList.toggle("open", open);
+          toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        }
+        toggle.addEventListener("click", function (e) {
+          e.stopPropagation();
+          openPanel(!panel.classList.contains("open"));
+        });
+        panel.addEventListener("click", function (e) { e.stopPropagation(); });
+        document.addEventListener("click", function () { openPanel(false); });
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape") openPanel(false); });
+      })();
+
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+      function setBadge(el, ok, text, warn) {
+        el.className = "badge " + (warn ? "warn" : ok ? "ok" : "bad");
+        el.innerHTML = '<span class="dot"></span>' + esc(text);
+      }
+
+      function renderOverview(d) {
+        document.getElementById("vVersion").textContent = d.version.version;
+        document.getElementById("vCommit").textContent = d.version.commit;
+        document.getElementById("vDate").textContent = d.version.date;
+        document.getElementById("vUpdated").textContent = "updated " + new Date(d.time).toLocaleTimeString();
+
+        var evccEl = document.getElementById("evccHint");
+        evccEl.textContent = "evcc " + (d.evcc.reachable ? "online · " + (d.evcc.loadpoints) + " loadpoint(s)" : "unreachable");
+
+        var evccLink = document.getElementById("cEvccLink");
+        var evccSub = document.getElementById("cEvccSub");
+        if (d.evcc.baseUrl) {
+          evccLink.href = d.evcc.baseUrl;
+          evccLink.setAttribute("aria-disabled", "false");
+          var host = d.evcc.baseUrl;
+          try { host = new URL(d.evcc.baseUrl).host; } catch (e) {}
+          evccSub.textContent = (d.evcc.reachable ? "online" : "offline") + " · " + host;
+        } else {
+          evccLink.setAttribute("aria-disabled", "true");
+          evccSub.textContent = "not configured";
+        }
+
+        var chargers = d.chargers || [];
+        var primary = chargers[0];
+        if (primary) {
+          document.getElementById("cName").textContent = primary.name;
+          document.getElementById("cState").textContent = primary.online ? ("IEC state " + (primary.state || "—")) : (primary.error || "offline");
+          document.getElementById("cEnabled").textContent = primary.online ? (primary.enabled ? "Enabled" : "Disabled") : "—";
+          document.getElementById("cCurrent").textContent = "max " + (primary.maxCurrent || 0) + " A";
+          var v = primary.vehicle;
+          document.getElementById("cVehicle").textContent = v && (v.title || v.id) ? (v.title || v.id) : (v && v.connected ? "Connected" : "None");
+          document.getElementById("cVehicleSub").textContent = v ? (v.connected ? "connected" : "not connected") + (v.id ? " · " + v.id : "") : "no data";
+          var m = primary.match;
+          if (m && m.matched) {
+            document.getElementById("cMatch").textContent = m.user;
+            document.getElementById("cMatchSub").textContent = "via " + (m.userSelector || "id") + " → " + (m.userCharger || primary.name);
+          } else {
+            document.getElementById("cMatch").textContent = "No match";
+            document.getElementById("cMatchSub").textContent = m && m.reason ? m.reason : "—";
+          }
+          setBadge(document.getElementById("liveBadge"),
+            primary.online, primary.online ? (primary.enabled ? "charging ready" : "idle") : "charger offline",
+            primary.online && !primary.enabled);
+        }
+
+        var list = document.getElementById("chargerList");
+        if (!chargers.length) { list.innerHTML = '<div class="sub">No chargers configured.</div>'; return; }
+        list.innerHTML = chargers.map(function (c) {
+          var v = c.vehicle || {};
+          var m = c.match || {};
+          var matchTxt = m.matched ? esc(m.user) + " ✓" : "—";
+          return '<div class="charger-row" style="padding:6px 0">' +
+            '<div class="name">' + esc(c.name) + '</div>' +
+            '<span class="badge ' + (c.online ? "ok" : "bad") + '"><span class="dot"></span>' + (c.online ? "online" : "offline") + '</span>' +
+            '<div class="kv"><span class="k">State</span><span class="v">' + esc(c.state || "—") + '</span></div>' +
+            '<div class="kv"><span class="k">Enabled</span><span class="v">' + (c.enabled ? "yes" : "no") + '</span></div>' +
+            '<div class="kv"><span class="k">Max A</span><span class="v">' + esc(c.maxCurrent || 0) + '</span></div>' +
+            '<div class="kv"><span class="k">Vehicle</span><span class="v">' + esc(v.title || v.id || (v.connected ? "connected" : "—")) + '</span></div>' +
+            '<div class="kv"><span class="k">User</span><span class="v">' + matchTxt + '</span></div>' +
+            '</div>';
+        }).join("");
+      }
+
+      function renderLogs(entries) {
+        var el = document.getElementById("logs");
+        if (!entries || !entries.length) { el.textContent = "No log entries yet."; return; }
+        var nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        el.innerHTML = entries.map(function (e) {
+          var attrs = "";
+          if (e.attrs) {
+            attrs = Object.keys(e.attrs).map(function (k) { return k + "=" + e.attrs[k]; }).join(" ");
+          }
+          var t = new Date(e.time).toLocaleTimeString();
+          return '<div class="log-line">' +
+            '<span class="log-time">' + esc(t) + '</span>' +
+            '<span class="log-lvl ' + esc(e.level) + '">' + esc(e.level) + '</span>' +
+            '<span class="log-msg">' + esc(e.message) + (attrs ? ' <span class="log-attrs">' + esc(attrs) + '</span>' : "") + '</span>' +
+            '</div>';
+        }).join("");
+        if (nearBottom) el.scrollTop = el.scrollHeight;
+      }
+
+      function cssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      }
+
+      function renderPower(data) {
+        var samples = (data && data.samples) || [];
+        var windowSec = (data && data.windowSeconds) || 3600;
+        var canvas = document.getElementById("powerChart");
+        var card = canvas.parentElement;
+        var hint = document.getElementById("powerHint");
+
+        // Crisp rendering on HiDPI displays.
+        var dpr = window.devicePixelRatio || 1;
+        var cssW = canvas.clientWidth || 600;
+        var cssH = 220;
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+        var ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        var latestKw = samples.length ? samples[samples.length - 1].watts / 1000 : 0;
+        hint.textContent = latestKw.toFixed(2) + " kW now";
+
+        if (samples.length < 2) { card.classList.add("empty"); return; }
+        card.classList.remove("empty");
+
+        var padL = 44, padR = 12, padT = 12, padB = 24;
+        var plotW = cssW - padL - padR;
+        var plotH = cssH - padT - padB;
+
+        var now = Date.now();
+        var tMin = now - windowSec * 1000;
+        var maxKw = 0;
+        samples.forEach(function (s) { maxKw = Math.max(maxKw, s.watts / 1000); });
+        if (maxKw <= 0) maxKw = 1;
+        maxKw = Math.ceil(maxKw / 2) * 2; // round up to even kW for nicer axis
+
+        var accent = cssVar("--accent") || "#ff5c00";
+        var muted = cssVar("--muted") || "#888";
+        var border = cssVar("--border") || "#333";
+
+        function x(t) { return padL + ((t - tMin) / (now - tMin)) * plotW; }
+        function y(kw) { return padT + plotH - (kw / maxKw) * plotH; }
+
+        // gridlines + y labels (0, mid, max)
+        ctx.strokeStyle = border; ctx.fillStyle = muted;
+        ctx.lineWidth = 1; ctx.font = "11px sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        [0, maxKw / 2, maxKw].forEach(function (kw) {
+          var yy = y(kw);
+          ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(cssW - padR, yy); ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+          ctx.fillText(kw.toFixed(0) + " kW", padL - 6, yy);
+        });
+
+        // x labels: -60m and now
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText("-" + Math.round(windowSec / 60) + "m", padL, cssH - padB + 6);
+        ctx.fillText("now", cssW - padR, cssH - padB + 6);
+
+        // area fill
+        ctx.beginPath();
+        ctx.moveTo(x(new Date(samples[0].time).getTime()), y(0));
+        samples.forEach(function (s) { ctx.lineTo(x(new Date(s.time).getTime()), y(s.watts / 1000)); });
+        ctx.lineTo(x(new Date(samples[samples.length - 1].time).getTime()), y(0));
+        ctx.closePath();
+        ctx.fillStyle = accent; ctx.globalAlpha = 0.12; ctx.fill(); ctx.globalAlpha = 1;
+
+        // line
+        ctx.beginPath();
+        samples.forEach(function (s, i) {
+          var px = x(new Date(s.time).getTime()), py = y(s.watts / 1000);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
+
+        // latest point marker
+        var last = samples[samples.length - 1];
+        ctx.beginPath();
+        ctx.arc(x(new Date(last.time).getTime()), y(last.watts / 1000), 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = accent; ctx.fill();
+      }
+
+      var lastPower = null;
+      var tailEnabled = true;
+      (function initTail() {
+        var btn = document.getElementById("tailToggle");
+        var label = document.getElementById("tailLabel");
+        try { tailEnabled = localStorage.getItem("evcc-cos-tail") !== "off"; } catch (e) {}
+        function apply() {
+          btn.setAttribute("aria-pressed", tailEnabled ? "true" : "false");
+          label.textContent = tailEnabled ? "live tail on" : "live tail off";
+        }
+        apply();
+        btn.addEventListener("click", function () {
+          tailEnabled = !tailEnabled;
+          try { localStorage.setItem("evcc-cos-tail", tailEnabled ? "on" : "off"); } catch (e) {}
+          apply();
+          if (tailEnabled) fetchLogs();
+        });
+      })();
+
+      function fetchLogs() {
+        fetch("api/web/logs").then(function (r) { return r.json(); })
+          .then(function (env) { if (env.ok) renderLogs(env.data.entries); })
+          .catch(function () {});
+      }
+
+      function poll() {
+        fetch("api/web/overview").then(function (r) { return r.json(); })
+          .then(function (env) { if (env.ok) renderOverview(env.data); })
+          .catch(function () { setBadge(document.getElementById("liveBadge"), false, "service unreachable"); });
+        if (tailEnabled) fetchLogs();
+        fetch("api/web/power").then(function (r) { return r.json(); })
+          .then(function (env) { if (env.ok) { lastPower = env.data; renderPower(env.data); } })
+          .catch(function () {});
+      }
+      // Redraw the chart on resize / theme change so it stays crisp.
+      window.addEventListener("resize", function () { if (lastPower) renderPower(lastPower); });
+      document.getElementById("themeToggle").addEventListener("click", function () {
+        if (lastPower) setTimeout(function () { renderPower(lastPower); }, 0);
+      });
+      poll();
+      setInterval(poll, 4000);
+    })();
+  </script>
+</body>
+</html>
