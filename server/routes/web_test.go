@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,6 +62,30 @@ func TestWebRootServesHTML(t *testing.T) {
 	n, _ := resp.Body.Read(buf)
 	if !strings.Contains(string(buf[:n]), "<!doctype html") {
 		t.Errorf("body did not start with doctype: %q", string(buf[:n]))
+	}
+}
+
+func TestWebRootGroupsExternalLinks(t *testing.T) {
+	srv := newWebServer(t)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(body)
+	for _, want := range []string{`<h3>Open</h3>`, `id="openLinks"`, `id="cEvccLink"`, `id="chargerLinks"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard missing %s", want)
+		}
+	}
+	if strings.Index(html, `id="cEvccLink"`) < strings.Index(html, `id="openLinks"`) {
+		t.Error("evcc link must be inside the Open section")
 	}
 }
 
@@ -148,6 +173,9 @@ func TestWebOverview(t *testing.T) {
 	c := body.Data.Chargers[0]
 	if c.Name != "warp" || !c.Online || c.State != "C" || c.MaxCurrent != 16 {
 		t.Errorf("charger summary: %+v", c)
+	}
+	if c.BaseURL != "http://x" {
+		t.Errorf("charger baseUrl = %q, want http://x", c.BaseURL)
 	}
 	if c.Match == nil || !c.Match.Matched || c.Match.User != "tobi" {
 		t.Errorf("match: %+v", c.Match)

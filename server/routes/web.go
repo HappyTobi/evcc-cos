@@ -76,6 +76,7 @@ type EvccSummary struct {
 // ChargerSummary is the per-charger view rendered on the dashboard.
 type ChargerSummary struct {
 	Name       string       `json:"name"`
+	BaseURL    string       `json:"baseUrl,omitempty"`
 	Online     bool         `json:"online"`
 	Error      string       `json:"error,omitempty"`
 	State      string       `json:"state,omitempty"`
@@ -89,9 +90,13 @@ func (d Deps) webOverview(w http.ResponseWriter, r *http.Request) {
 	ov := WebOverview{Version: version.Get(), Time: time.Now()}
 
 	var baseURL string
+	chargerURLs := map[string]string{}
 	if d.Cfg != nil {
 		if cfg := d.Cfg.Get(); cfg != nil {
 			baseURL = cfg.Evcc.BaseURL
+			for _, configured := range cfg.Chargers {
+				chargerURLs[configured.Name] = configured.BaseURL
+			}
 		}
 	}
 
@@ -117,7 +122,7 @@ func (d Deps) webOverview(w http.ResponseWriter, r *http.Request) {
 
 	for _, name := range names {
 		c := d.Chargers[name]
-		cs := ChargerSummary{Name: name}
+		cs := ChargerSummary{Name: name, BaseURL: chargerURLs[name]}
 		st, err := c.Status(r.Context())
 		if err != nil {
 			cs.Online = false

@@ -116,8 +116,8 @@
     .hero-art svg, .hero-art img { width: 100%; max-width: 420px; color: var(--text); }
 
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 22px; }
-    /* Stat cards: fit all 5 on one line on wide screens. */
-    #statCards { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    /* Stat cards: fit all 4 on one line on wide screens. */
+    #statCards { grid-template-columns: repeat(4, 1fr); gap: 12px; }
     #statCards .card { padding: 14px 14px; }
     #statCards .card .value { font-size: 19px; }
     #statCards .card .sub { font-size: 12px; }
@@ -137,6 +137,7 @@
     a.card-link:active { transform: scale(0.99); }
     a.card-link .value { color: var(--accent); }
     a.card-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+    #chargerLinks { display: contents; }
 
     .badge {
       display: inline-flex; align-items: center; gap: 7px;
@@ -274,11 +275,18 @@
       <div class="card"><div class="label">Power state</div><div class="value" id="cEnabled">—</div><div class="sub" id="cCurrent">max — A</div></div>
       <div class="card"><div class="label">Vehicle</div><div class="value" id="cVehicle">—</div><div class="sub" id="cVehicleSub">—</div></div>
       <div class="card"><div class="label">User match</div><div class="value" id="cMatch">—</div><div class="sub" id="cMatchSub">—</div></div>
+    </div>
+
+    <div class="section-head">
+      <h3>Open</h3>
+    </div>
+    <div class="grid" id="openLinks">
       <a class="card card-link" id="cEvccLink" href="#" target="_blank" rel="noopener noreferrer" aria-disabled="true">
         <div class="label">evcc</div>
         <div class="value">Open ↗</div>
         <div class="sub" id="cEvccSub">—</div>
       </a>
+      <div id="chargerLinks"></div>
     </div>
 
     <div class="section-head">
@@ -432,6 +440,17 @@
         }
 
         var chargers = d.chargers || [];
+        var chargerLinks = document.getElementById("chargerLinks");
+        chargerLinks.innerHTML = chargers.map(function (c) {
+          var host = c.baseUrl || "";
+          try { host = new URL(c.baseUrl).host; } catch (e) {}
+          var disabled = c.baseUrl ? "false" : "true";
+          return '<a class="card card-link" href="' + esc(c.baseUrl || "#") + '" target="_blank" rel="noopener noreferrer" aria-disabled="' + disabled + '">' +
+            '<div class="label">' + esc(c.name) + '</div>' +
+            '<div class="value">Open ↗</div>' +
+            '<div class="sub">' + (c.baseUrl ? (c.online ? "online" : "offline") + " · " + esc(host) : "not configured") + '</div>' +
+            '</a>';
+        }).join("");
         var primary = chargers[0];
         if (primary) {
           document.getElementById("cName").textContent = primary.name;
