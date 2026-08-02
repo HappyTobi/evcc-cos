@@ -5,6 +5,7 @@ package charger
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 )
 
@@ -44,8 +45,8 @@ type Config struct {
 	Password string `yaml:"password,omitempty"`
 }
 
-// Constructor builds a Charger from its config block.
-type Constructor func(Config) (Charger, error)
+// Constructor builds a Charger from its config block and shared HTTP client.
+type Constructor func(Config, *http.Client) (Charger, error)
 
 var (
 	regMu sync.RWMutex
@@ -60,12 +61,12 @@ func Register(typeKey string, c Constructor) {
 }
 
 // Build instantiates a charger from its config using the registry.
-func Build(cfg Config) (Charger, error) {
+func Build(cfg Config, client *http.Client) (Charger, error) {
 	regMu.RLock()
 	c, ok := reg[cfg.Type]
 	regMu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("charger: unknown type %q", cfg.Type)
 	}
-	return c(cfg)
+	return c(cfg, client)
 }

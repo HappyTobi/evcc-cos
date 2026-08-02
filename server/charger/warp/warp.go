@@ -38,7 +38,7 @@ import (
 )
 
 func init() {
-	charger.Register("warp", New)
+	charger.Register("warp", NewWithHTTPClient)
 }
 
 // Charger is the WARP implementation of charger.Charger.
@@ -52,15 +52,23 @@ type Charger struct {
 
 // New constructs a WARP charger from config.
 func New(cfg charger.Config) (charger.Charger, error) {
+	return NewWithHTTPClient(cfg, nil)
+}
+
+// NewWithHTTPClient constructs a WARP charger using client for all requests.
+func NewWithHTTPClient(cfg charger.Config, client *http.Client) (charger.Charger, error) {
 	if cfg.BaseURL == "" {
 		return nil, fmt.Errorf("warp: baseUrl required")
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
 	}
 	return &Charger{
 		name:     cfg.Name,
 		baseURL:  strings.TrimRight(cfg.BaseURL, "/"),
 		user:     cfg.User,
 		password: cfg.Password,
-		http:     &http.Client{Timeout: 5 * time.Second},
+		http:     client,
 	}, nil
 }
 

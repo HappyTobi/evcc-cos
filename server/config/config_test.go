@@ -10,6 +10,10 @@ func TestLoadParsesYAML(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	body := []byte(`
+cos:
+  settings:
+    retry: 5
+    sleep: 7
 server:
   addr: ":9090"
 evcc:
@@ -36,6 +40,9 @@ users:
 	if cfg.Server.Addr != ":9090" {
 		t.Errorf("addr = %q", cfg.Server.Addr)
 	}
+	if cfg.Cos.Settings.Retry != 5 || cfg.Cos.Settings.Sleep != 7 {
+		t.Errorf("cos.settings = %+v", cfg.Cos.Settings)
+	}
 	if cfg.Evcc.BaseURL != "http://192.168.0.1:7070" {
 		t.Errorf("evcc.baseUrl = %q", cfg.Evcc.BaseURL)
 	}
@@ -55,6 +62,57 @@ users:
 	}
 	if err := Validate(cfg); err != nil {
 		t.Fatalf("Validate: %v", err)
+	}
+}
+
+func TestLoadUsesHTTPSettingsDefaultsWhenOmitted(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	body := []byte(`
+server:
+  addr: ":9090"
+evcc:
+  baseUrl: "http://evcc.local:7070"
+cos:
+  settings:
+    retry: 4
+`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Cos.Settings.Retry != 4 {
+		t.Errorf("retry = %d, want 4", cfg.Cos.Settings.Retry)
+	}
+	if cfg.Cos.Settings.Sleep != DefaultSleep {
+		t.Errorf("sleep = %d, want default %d", cfg.Cos.Settings.Sleep, DefaultSleep)
+	}
+
+	cfg = Default()
+	if cfg.Cos.Settings.Retry != DefaultRetry || cfg.Cos.Settings.Sleep != DefaultSleep {
+		t.Errorf("default cos.settings = %+v", cfg.Cos.Settings)
+	}
+}
+
+func TestValidateRejectsNegativeHTTPSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings SettingsConfig
+	}{
+		{name: "retry", settings: SettingsConfig{Retry: -1}},
+		{name: "sleep", settings: SettingsConfig{Sleep: -1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Default()
+			cfg.Cos.Settings = tc.settings
+			if err := Validate(cfg); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
 	}
 }
 

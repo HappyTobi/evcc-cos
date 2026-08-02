@@ -16,11 +16,26 @@ import (
 
 // Config is the root configuration document.
 type Config struct {
+	Cos      CosConfig        `yaml:"cos"`
 	Server   ServerConfig     `yaml:"server"`
 	Evcc     EvccConfig       `yaml:"evcc"`
 	Chargers []charger.Config `yaml:"chargers"`
 	Users    []User           `yaml:"users"`
 }
+
+type CosConfig struct {
+	Settings SettingsConfig `yaml:"settings"`
+}
+
+type SettingsConfig struct {
+	Retry int `yaml:"retry"`
+	Sleep int `yaml:"sleep"`
+}
+
+const (
+	DefaultRetry = 3
+	DefaultSleep = 3
+)
 
 type ServerConfig struct {
 	Addr string `yaml:"addr"`
@@ -95,6 +110,10 @@ func Load(path string) (*Config, error) {
 // Default returns a config suitable for boot without a real evcc.
 func Default() *Config {
 	return &Config{
+		Cos: CosConfig{Settings: SettingsConfig{
+			Retry: DefaultRetry,
+			Sleep: DefaultSleep,
+		}},
 		Server: ServerConfig{Addr: ":8080"},
 		Evcc:   EvccConfig{BaseURL: "http://evcc.local:7070"},
 	}
@@ -111,6 +130,12 @@ func Validate(cfg *Config) error {
 	}
 	if cfg.Evcc.BaseURL == "" {
 		return fmt.Errorf("config: evcc.baseUrl required")
+	}
+	if cfg.Cos.Settings.Retry < 0 {
+		return fmt.Errorf("config: cos.settings.retry must be non-negative")
+	}
+	if cfg.Cos.Settings.Sleep < 0 {
+		return fmt.Errorf("config: cos.settings.sleep must be non-negative")
 	}
 	known := map[string]bool{}
 	for _, c := range cfg.Chargers {

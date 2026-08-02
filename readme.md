@@ -48,6 +48,11 @@ CLI flags:
 ## Configuration
 
 ```yaml
+cos:
+  settings:
+    retry: 3                              # retries after the initial HTTP attempt
+    sleep: 3                              # initial backoff in seconds (3s, 6s, 12s)
+
 server:
   addr: ":8080"
 
@@ -66,6 +71,10 @@ users:
     car: etron                            # evcc vehicle id (matches loadpoints[].vehicleName)
     charger: warp                         # which charger this user uses
 ```
+
+`cos.settings.retry` and `cos.settings.sleep` apply to all outbound HTTP
+requests to evcc and configured chargers. Transient failures are retried with
+exponential backoff. Either setting defaults to `3` when omitted.
 
 The charger's HTTP credentials live on the charger entry and are used to
 authenticate every request the backend makes to the device. The user entry
