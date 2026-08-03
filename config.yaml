@@ -2,6 +2,7 @@ cos:
   settings:
     retry: 3 # retries after the initial HTTP attempt
     sleep: 3 # initial backoff in seconds (3s, 6s, 12s)
+    invoiceFolder: "/data/invoices"
 server:
   addr: ":8080"
 evcc:

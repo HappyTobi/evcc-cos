@@ -22,8 +22,14 @@ func New(retries int, sleep time.Duration) *http.Client {
 			timeout: requestTimeout,
 			wait:    waitForDelay,
 		},
-		Timeout: totalTimeout(retries, sleep),
 	}
+}
+
+type attemptTimeoutKey struct{}
+
+// WithAttemptTimeout overrides the timeout for each HTTP attempt made with ctx.
+func WithAttemptTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, attemptTimeoutKey{}, timeout)
 }
 
 type retryTransport struct {
@@ -41,8 +47,12 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		cancel := func() {}
-		if t.timeout > 0 {
-			attemptCtx, attemptCancel := context.WithTimeout(req.Context(), t.timeout)
+		timeout := t.timeout
+		if override, ok := req.Context().Value(attemptTimeoutKey{}).(time.Duration); ok {
+			timeout = override
+		}
+		if timeout > 0 {
+			attemptCtx, attemptCancel := context.WithTimeout(req.Context(), timeout)
 			current = current.Clone(attemptCtx)
 			cancel = attemptCancel
 		}
@@ -113,12 +123,4 @@ func waitForDelay(ctx context.Context, delay time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func totalTimeout(retries int, sleep time.Duration) time.Duration {
-	total := requestTimeout * time.Duration(retries+1)
-	for attempt := 0; attempt < retries; attempt++ {
-		total += sleep * time.Duration(1<<attempt)
-	}
-	return total
 }

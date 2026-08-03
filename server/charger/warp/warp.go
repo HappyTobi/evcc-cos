@@ -14,6 +14,7 @@
 //   - GET  /nfc/seen_tags                    -> recently seen tags
 //   - PUT  /nfc/inject_tag_start
 //   - PUT  /nfc/inject_tag_stop
+//   - PUT  /charge_tracker/pdf               -> native charge-log PDF
 //
 // Auth: WARP uses HTTP Digest. Credentials are taken from the charger's own
 // config (chargers[].user / chargers[].password). We attempt anonymously
@@ -35,6 +36,7 @@ import (
 	"time"
 
 	"github.com/HappyTobi/evcc-cos/server/charger"
+	"github.com/HappyTobi/evcc-cos/server/httpclient"
 )
 
 func init() {
@@ -61,7 +63,7 @@ func NewWithHTTPClient(cfg charger.Config, client *http.Client) (charger.Charger
 		return nil, fmt.Errorf("warp: baseUrl required")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
+		client = httpclient.New(0, 0)
 	}
 	return &Charger{
 		name:     cfg.Name,
@@ -154,6 +156,51 @@ func (c *Charger) Enable(ctx context.Context, on bool, user string) error {
 // MaxCurrent sets the external current (in amperes; converted to mA on the wire).
 func (c *Charger) MaxCurrent(ctx context.Context, amps int) error {
 	return c.setExternalCurrent(ctx, amps*1000)
+}
+
+type chargeTrackerPDFRequest struct {
+	APINotFinalAcknowledged bool   `json:"api_not_final_acked"`
+	Language                int    `json:"language"`
+	StartTimestampMinute    uint32 `json:"start_timestamp_min"`
+	EndTimestampMinute      uint32 `json:"end_timestamp_min"`
+	UserFilter              int    `json:"user_filter"`
+	Letterhead              string `json:"letterhead"`
+}
+
+// Invoice asks WARP to generate a PDF from the supplied first through last
+// calendar date. Time-of-day values are intentionally discarded.
+func (c *Charger) Invoice(ctx context.Context, from, to time.Time) ([]byte, error) {
+	from = dateOnly(from)
+	to = dateOnly(to)
+	startMinute := from.Unix() / 60
+	endMinute := to.Unix() / 60
+	if startMinute < 0 || endMinute <= startMinute || endMinute > int64(^uint32(0)) {
+		return nil, fmt.Errorf("warp: invalid invoice period %s to %s", from, to)
+	}
+	payload, err := json.Marshal(chargeTrackerPDFRequest{
+		APINotFinalAcknowledged: true,
+		Language:                1,
+		StartTimestampMinute:    uint32(startMinute),
+		EndTimestampMinute:      uint32(endMinute),
+		UserFilter:              -2,
+		Letterhead:              "",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("warp: encode invoice request: %w", err)
+	}
+	ctx = httpclient.WithAttemptTimeout(ctx, 2*time.Minute)
+	pdf, err := c.do(ctx, http.MethodPut, "/charge_tracker/pdf", payload)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.HasPrefix(pdf, []byte("%PDF")) {
+		return nil, fmt.Errorf("warp: charge_tracker/pdf returned invalid PDF data")
+	}
+	return pdf, nil
+}
+
+func dateOnly(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, value.Location())
 }
 
 // --- WARP HTTP helpers ---------------------------------------------------

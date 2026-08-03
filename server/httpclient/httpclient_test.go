@@ -130,3 +130,32 @@ func TestRetryTransportRetriesAttemptTimeout(t *testing.T) {
 		t.Errorf("calls = %d, want 2", calls)
 	}
 }
+
+func TestRetryTransportUsesContextAttemptTimeout(t *testing.T) {
+	want := 50 * time.Millisecond
+	transport := &retryTransport{
+		timeout: time.Second,
+		base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			deadline, ok := req.Context().Deadline()
+			if !ok {
+				t.Fatal("attempt context has no deadline")
+			}
+			remaining := time.Until(deadline)
+			if remaining <= 0 || remaining > want {
+				t.Errorf("attempt timeout = %v, want at most %v", remaining, want)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+		}),
+		wait: waitForDelay,
+	}
+	ctx := WithAttemptTimeout(context.Background(), want)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+}

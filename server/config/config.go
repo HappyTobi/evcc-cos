@@ -28,13 +28,15 @@ type CosConfig struct {
 }
 
 type SettingsConfig struct {
-	Retry int `yaml:"retry"`
-	Sleep int `yaml:"sleep"`
+	Retry         int    `yaml:"retry"`
+	Sleep         int    `yaml:"sleep"`
+	InvoiceFolder string `yaml:"invoiceFolder"`
 }
 
 const (
-	DefaultRetry = 3
-	DefaultSleep = 3
+	DefaultRetry         = 3
+	DefaultSleep         = 3
+	DefaultInvoiceFolder = "/data/invoices"
 )
 
 type ServerConfig struct {
@@ -111,8 +113,9 @@ func Load(path string) (*Config, error) {
 func Default() *Config {
 	return &Config{
 		Cos: CosConfig{Settings: SettingsConfig{
-			Retry: DefaultRetry,
-			Sleep: DefaultSleep,
+			Retry:         DefaultRetry,
+			Sleep:         DefaultSleep,
+			InvoiceFolder: DefaultInvoiceFolder,
 		}},
 		Server: ServerConfig{Addr: ":8080"},
 		Evcc:   EvccConfig{BaseURL: "http://evcc.local:7070"},
@@ -136,6 +139,9 @@ func Validate(cfg *Config) error {
 	}
 	if cfg.Cos.Settings.Sleep < 0 {
 		return fmt.Errorf("config: cos.settings.sleep must be non-negative")
+	}
+	if cfg.Cos.Settings.InvoiceFolder == "" {
+		return fmt.Errorf("config: cos.settings.invoiceFolder required")
 	}
 	known := map[string]bool{}
 	for _, c := range cfg.Chargers {

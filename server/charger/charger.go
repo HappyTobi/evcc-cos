@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // Status is the runtime view of a charger.
@@ -31,6 +32,11 @@ type Charger interface {
 	Enabled(ctx context.Context) (bool, error)
 	Enable(ctx context.Context, on bool, user string) error
 	MaxCurrent(ctx context.Context, amps int) error
+}
+
+// InvoiceSource is implemented by chargers that generate monthly PDF invoices.
+type InvoiceSource interface {
+	Invoice(ctx context.Context, from, to time.Time) ([]byte, error)
 }
 
 // Config is the per-charger configuration block parsed from config.yaml.

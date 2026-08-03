@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/HappyTobi/evcc-cos/server/charger"
 	"github.com/HappyTobi/evcc-cos/server/config"
 	"github.com/HappyTobi/evcc-cos/server/evcc"
+	"github.com/HappyTobi/evcc-cos/server/invoices"
 	"github.com/HappyTobi/evcc-cos/server/logbuffer"
 	"github.com/HappyTobi/evcc-cos/server/powerhistory"
 	"github.com/HappyTobi/evcc-cos/server/utils"
@@ -21,6 +23,11 @@ import (
 // EvccClient is the subset of evcc.Client behaviour the handlers depend on.
 type EvccClient interface {
 	State(ctx context.Context) (evcc.SiteState, error)
+}
+
+// InvoiceChecker reconciles missing monthly invoices on demand.
+type InvoiceChecker interface {
+	Check(ctx context.Context, now time.Time) error
 }
 
 // Deps groups the runtime dependencies needed by the handlers.
@@ -36,6 +43,11 @@ type Deps struct {
 	// page. It may be nil (e.g. in tests), in which case the power endpoint
 	// returns an empty series.
 	Power *powerhistory.History
+	// Invoices is the mounted monthly invoice store. It may be nil in tests
+	// or deployments that do not expose invoice files.
+	Invoices *invoices.Store
+	// InvoiceChecker runs the same reconciliation used by the daily scheduler.
+	InvoiceChecker InvoiceChecker
 }
 
 // Register attaches all HTTP handlers to mux under /api/evcc/*.

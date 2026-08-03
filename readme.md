@@ -52,6 +52,7 @@ cos:
   settings:
     retry: 3                              # retries after the initial HTTP attempt
     sleep: 3                              # initial backoff in seconds (3s, 6s, 12s)
+    invoiceFolder: "/data/invoices"       # mounted persistent invoice directory
 
 server:
   addr: ":8080"
@@ -75,6 +76,21 @@ users:
 `cos.settings.retry` and `cos.settings.sleep` apply to all outbound HTTP
 requests to evcc and configured chargers. Transient failures are retried with
 exponential backoff. Either setting defaults to `3` when omitted.
+
+At startup and once per day, evcc-cos checks every completed month in the
+running year and asks each WARP charger to generate any missing native
+charge-log PDF. During January it checks December of the previous year. The
+request uses date-only boundaries: the first day through the final calendar
+day of that same month. Existing files are not regenerated. The dashboard's
+**Check now** button runs the same reconciliation on demand. The directory
+layout is:
+
+```text
+yyyy/mm/charger-name/invoice-mm.pdf
+```
+
+`cos.settings.invoiceFolder` defaults to `/data/invoices`. The dashboard lists
+these files and opens each PDF through a read-only download route.
 
 The charger's HTTP credentials live on the charger entry and are used to
 authenticate every request the backend makes to the device. The user entry
@@ -201,6 +217,7 @@ The image expects the config to be mounted at `/config/config.yaml`:
 ```bash
 docker run --rm -p 8080:8080 \
   -v $(pwd)/config.yaml:/config/config.yaml:ro \
+  -v $(pwd)/invoices:/data/invoices \
   ghcr.io/happytobi/evcc-cos:latest
 ```
 

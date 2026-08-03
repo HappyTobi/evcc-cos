@@ -91,6 +91,9 @@ cos:
 	if cfg.Cos.Settings.Sleep != DefaultSleep {
 		t.Errorf("sleep = %d, want default %d", cfg.Cos.Settings.Sleep, DefaultSleep)
 	}
+	if cfg.Cos.Settings.InvoiceFolder != DefaultInvoiceFolder {
+		t.Errorf("invoiceFolder = %q, want default %q", cfg.Cos.Settings.InvoiceFolder, DefaultInvoiceFolder)
+	}
 
 	cfg = Default()
 	if cfg.Cos.Settings.Retry != DefaultRetry || cfg.Cos.Settings.Sleep != DefaultSleep {
