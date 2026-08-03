@@ -16,6 +16,8 @@ import (
 	_ "github.com/HappyTobi/evcc-cos/server/charger/warp" // register warp
 	"github.com/HappyTobi/evcc-cos/server/config"
 	"github.com/HappyTobi/evcc-cos/server/evcc"
+	"github.com/HappyTobi/evcc-cos/server/httpclient"
+	"github.com/HappyTobi/evcc-cos/server/invoices"
 	"github.com/HappyTobi/evcc-cos/server/logbuffer"
 	"github.com/HappyTobi/evcc-cos/server/middleware"
 	"github.com/HappyTobi/evcc-cos/server/powerhistory"
@@ -55,9 +57,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	settings := cfg.Cos.Settings
+	outboundHTTP := httpclient.New(settings.Retry, time.Duration(settings.Sleep)*time.Second)
 	chargers := map[string]charger.Charger{}
 	for _, cc := range cfg.Chargers {
-		c, err := charger.Build(cc)
+		c, err := charger.Build(cc, outboundHTTP)
 		if err != nil {
 			logger.Error("building charger", "name", cc.Name, "err", err)
 			os.Exit(1)
@@ -65,16 +69,20 @@ func main() {
 		chargers[c.Name()] = c
 	}
 
-	evccClient := evcc.New(cfg.Evcc.BaseURL)
+	evccClient := evcc.New(cfg.Evcc.BaseURL, outboundHTTP)
 	// power retains one hour of charge-power samples for the web chart.
 	power := powerhistory.New(time.Hour)
+	cfgHolder := config.NewHolder(cfg)
+	invoiceService := invoices.New(settings.InvoiceFolder, chargers, logger)
 
 	deps := routes.Deps{
-		Cfg:      config.NewHolder(cfg),
-		Evcc:     evccClient,
-		Chargers: chargers,
-		Logs:     logs,
-		Power:    power,
+		Cfg:            cfgHolder,
+		Evcc:           evccClient,
+		Chargers:       chargers,
+		Logs:           logs,
+		Power:          power,
+		Invoices:       invoiceService.Store(),
+		InvoiceChecker: invoiceService,
 	}
 
 	mux := http.NewServeMux()
@@ -93,6 +101,7 @@ func main() {
 	// Sample total charge power from evcc every 15s into the rolling history
 	// so the web chart has data even when no browser is open.
 	go samplePower(ctx, evccClient, power, logger)
+	go invoiceService.Run(ctx)
 
 	serveErr := make(chan error, 1)
 	go func() {

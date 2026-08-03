@@ -18,10 +18,14 @@ type Client struct {
 }
 
 // New builds a Client. baseURL is the evcc base URL (e.g. http://evcc.local:7070).
-func New(baseURL string) *Client {
+func New(baseURL string, clients ...*http.Client) *Client {
+	client := &http.Client{Timeout: 5 * time.Second}
+	if len(clients) > 0 && clients[0] != nil {
+		client = clients[0]
+	}
 	return &Client{
 		baseURL: baseURL,
-		http:    &http.Client{Timeout: 5 * time.Second},
+		http:    client,
 	}
 }
 

@@ -18,16 +18,16 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
       -X github.com/HappyTobi/evcc-cos/server/version.Commit=${COMMIT} \
       -X github.com/HappyTobi/evcc-cos/server/version.Date=${DATE}" \
     -o /out/evcc-cos ./server
+RUN mkdir -p /out/invoices
 
 # --- runtime ---
 FROM gcr.io/distroless/static-debian12
 WORKDIR /app
 COPY --from=server /out/evcc-cos /app/evcc-cos
+COPY --from=server --chown=nonroot:nonroot /out/invoices /data/invoices
 
-# /config is the volume that holds the user-supplied config.yaml.
-# Mount it from the host with e.g.
-#   docker run -v /path/to/config.yaml:/config/config.yaml:ro ...
-VOLUME ["/config"]
+# /config holds config.yaml; /data/invoices persists generated PDFs.
+VOLUME ["/config", "/data/invoices"]
 
 EXPOSE 8080
 USER nonroot:nonroot

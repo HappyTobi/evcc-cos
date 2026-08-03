@@ -5,7 +5,9 @@ package charger
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
+	"time"
 )
 
 // Status is the runtime view of a charger.
@@ -32,6 +34,11 @@ type Charger interface {
 	MaxCurrent(ctx context.Context, amps int) error
 }
 
+// InvoiceSource is implemented by chargers that generate monthly PDF invoices.
+type InvoiceSource interface {
+	Invoice(ctx context.Context, from, to time.Time) ([]byte, error)
+}
+
 // Config is the per-charger configuration block parsed from config.yaml.
 //
 // User and Password are optional HTTP credentials used by the charger
@@ -44,8 +51,8 @@ type Config struct {
 	Password string `yaml:"password,omitempty"`
 }
 
-// Constructor builds a Charger from its config block.
-type Constructor func(Config) (Charger, error)
+// Constructor builds a Charger from its config block and shared HTTP client.
+type Constructor func(Config, *http.Client) (Charger, error)
 
 var (
 	regMu sync.RWMutex
@@ -60,12 +67,12 @@ func Register(typeKey string, c Constructor) {
 }
 
 // Build instantiates a charger from its config using the registry.
-func Build(cfg Config) (Charger, error) {
+func Build(cfg Config, client *http.Client) (Charger, error) {
 	regMu.RLock()
 	c, ok := reg[cfg.Type]
 	regMu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("charger: unknown type %q", cfg.Type)
 	}
-	return c(cfg)
+	return c(cfg, client)
 }

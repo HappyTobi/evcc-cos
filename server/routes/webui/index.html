@@ -116,8 +116,8 @@
     .hero-art svg, .hero-art img { width: 100%; max-width: 420px; color: var(--text); }
 
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 22px; }
-    /* Stat cards: fit all 5 on one line on wide screens. */
-    #statCards { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    /* Stat cards: fit all 4 on one line on wide screens. */
+    #statCards { grid-template-columns: repeat(4, 1fr); gap: 12px; }
     #statCards .card { padding: 14px 14px; }
     #statCards .card .value { font-size: 19px; }
     #statCards .card .sub { font-size: 12px; }
@@ -137,6 +137,7 @@
     a.card-link:active { transform: scale(0.99); }
     a.card-link .value { color: var(--accent); }
     a.card-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+    #chargerLinks { display: contents; }
 
     .badge {
       display: inline-flex; align-items: center; gap: 7px;
@@ -154,6 +155,8 @@
     .section-head { display: flex; align-items: center; justify-content: space-between; margin: 30px 0 14px; }
     .section-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
     .section-head .hint { color: var(--muted); font-size: 12px; }
+    .section-actions { display: flex; align-items: center; gap: 10px; }
+    .invoice-check { min-width: 96px; justify-content: center; }
 
     .tail-toggle {
       display: inline-flex; align-items: center; gap: 7px;
@@ -274,11 +277,18 @@
       <div class="card"><div class="label">Power state</div><div class="value" id="cEnabled">—</div><div class="sub" id="cCurrent">max — A</div></div>
       <div class="card"><div class="label">Vehicle</div><div class="value" id="cVehicle">—</div><div class="sub" id="cVehicleSub">—</div></div>
       <div class="card"><div class="label">User match</div><div class="value" id="cMatch">—</div><div class="sub" id="cMatchSub">—</div></div>
+    </div>
+
+    <div class="section-head">
+      <h3>Open</h3>
+    </div>
+    <div class="grid" id="openLinks">
       <a class="card card-link" id="cEvccLink" href="#" target="_blank" rel="noopener noreferrer" aria-disabled="true">
         <div class="label">evcc</div>
         <div class="value">Open ↗</div>
         <div class="sub" id="cEvccSub">—</div>
       </a>
+      <div id="chargerLinks"></div>
     </div>
 
     <div class="section-head">
@@ -286,6 +296,15 @@
       <span class="hint" id="evccHint">evcc —</span>
     </div>
     <div class="card" id="chargerList"><div class="sub">Loading…</div></div>
+
+    <div class="section-head">
+      <h3>Invoices</h3>
+      <div class="section-actions">
+        <span class="hint" id="invoiceHint">monthly charger reports</span>
+        <button class="tail-toggle invoice-check" id="invoiceCheck" type="button">Check now</button>
+      </div>
+    </div>
+    <div class="grid" id="invoiceList"><div class="card"><div class="sub">Loading…</div></div></div>
 
     <div class="section-head">
       <h3>Charging speed · last hour</h3>
@@ -432,6 +451,17 @@
         }
 
         var chargers = d.chargers || [];
+        var chargerLinks = document.getElementById("chargerLinks");
+        chargerLinks.innerHTML = chargers.map(function (c) {
+          var host = c.baseUrl || "";
+          try { host = new URL(c.baseUrl).host; } catch (e) {}
+          var disabled = c.baseUrl ? "false" : "true";
+          return '<a class="card card-link" href="' + esc(c.baseUrl || "#") + '" target="_blank" rel="noopener noreferrer" aria-disabled="' + disabled + '">' +
+            '<div class="label">' + esc(c.name) + '</div>' +
+            '<div class="value">Open ↗</div>' +
+            '<div class="sub">' + (c.baseUrl ? (c.online ? "online" : "offline") + " · " + esc(host) : "not configured") + '</div>' +
+            '</a>';
+        }).join("");
         var primary = chargers[0];
         if (primary) {
           document.getElementById("cName").textContent = primary.name;
@@ -489,6 +519,27 @@
             '</div>';
         }).join("");
         if (nearBottom) el.scrollTop = el.scrollHeight;
+      }
+
+      function renderInvoices(items) {
+        var list = document.getElementById("invoiceList");
+        var hint = document.getElementById("invoiceHint");
+        hint.textContent = (items || []).length + " invoice" + ((items || []).length === 1 ? "" : "s");
+        if (!items || !items.length) {
+          list.innerHTML = '<div class="card"><div class="sub">No invoices generated yet.</div></div>';
+          return;
+        }
+        list.innerHTML = items.map(function (invoice) {
+          var month = String(invoice.month).padStart(2, "0");
+          var url = "api/web/invoices/" + encodeURIComponent(invoice.year) + "/" +
+            encodeURIComponent(invoice.month) + "/" + encodeURIComponent(invoice.charger);
+          var size = invoice.size < 1024 ? invoice.size + " B" : (invoice.size / 1024).toFixed(1) + " KB";
+          return '<a class="card card-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' +
+            '<div class="label">' + esc(invoice.charger) + '</div>' +
+            '<div class="value">' + esc(invoice.year + " / " + month) + ' ↗</div>' +
+            '<div class="sub">PDF · ' + esc(size) + '</div>' +
+            '</a>';
+        }).join("");
       }
 
       function cssVar(name) {
@@ -598,6 +649,32 @@
           .catch(function () {});
       }
 
+      function fetchInvoices() {
+        fetch("api/web/invoices").then(function (r) { return r.json(); })
+          .then(function (env) { if (env.ok) renderInvoices(env.data.items); })
+          .catch(function () {
+            document.getElementById("invoiceList").innerHTML = '<div class="card"><div class="sub">Invoices unavailable.</div></div>';
+          });
+      }
+
+      document.getElementById("invoiceCheck").addEventListener("click", function () {
+        var button = this;
+        button.disabled = true;
+        button.textContent = "Checking…";
+        fetch("api/web/invoices/check", { method: "POST" })
+          .then(function (response) { return response.json(); })
+          .then(function (env) {
+            if (!env.ok) throw new Error(env.error || "invoice check failed");
+            button.textContent = "Checked";
+            fetchInvoices();
+          })
+          .catch(function () { button.textContent = "Failed"; })
+          .finally(function () {
+            button.disabled = false;
+            setTimeout(function () { button.textContent = "Check now"; }, 1800);
+          });
+      });
+
       function poll() {
         fetch("api/web/overview").then(function (r) { return r.json(); })
           .then(function (env) { if (env.ok) renderOverview(env.data); })
@@ -613,7 +690,9 @@
         if (lastPower) setTimeout(function () { renderPower(lastPower); }, 0);
       });
       poll();
+      fetchInvoices();
       setInterval(poll, 4000);
+      setInterval(fetchInvoices, 60000);
     })();
   </script>
 </body>

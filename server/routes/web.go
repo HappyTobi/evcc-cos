@@ -3,13 +3,16 @@ package routes
 import (
 	"bytes"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/HappyTobi/evcc-cos/server/evcc"
+	"github.com/HappyTobi/evcc-cos/server/invoices"
 	"github.com/HappyTobi/evcc-cos/server/logbuffer"
 	"github.com/HappyTobi/evcc-cos/server/powerhistory"
 	"github.com/HappyTobi/evcc-cos/server/utils"
@@ -26,6 +29,8 @@ var webFS embed.FS
 //	GET /api/web/overview aggregated charger + vehicle + build status
 //	GET /api/web/logs     recent in-memory log entries
 //	GET /api/web/power    rolling charge-power history (last hour)
+//	GET /api/web/invoices persisted monthly invoices
+//	POST /api/web/invoices/check reconcile missing invoices now
 func (d Deps) registerWeb(mux *http.ServeMux) {
 	assets, err := fs.Sub(webFS, "webui")
 	if err != nil {
@@ -43,6 +48,9 @@ func (d Deps) registerWeb(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/web/overview", d.webOverview)
 	mux.HandleFunc("GET /api/web/logs", d.webLogs)
 	mux.HandleFunc("GET /api/web/power", d.webPower)
+	mux.HandleFunc("GET /api/web/invoices", d.webInvoices)
+	mux.HandleFunc("POST /api/web/invoices/check", d.webInvoiceCheck)
+	mux.HandleFunc("GET /api/web/invoices/{year}/{month}/{charger}", d.webInvoice)
 }
 
 func serveAsset(w http.ResponseWriter, r *http.Request, assets fs.FS, name, contentType string) {
@@ -76,6 +84,7 @@ type EvccSummary struct {
 // ChargerSummary is the per-charger view rendered on the dashboard.
 type ChargerSummary struct {
 	Name       string       `json:"name"`
+	BaseURL    string       `json:"baseUrl,omitempty"`
 	Online     bool         `json:"online"`
 	Error      string       `json:"error,omitempty"`
 	State      string       `json:"state,omitempty"`
@@ -89,9 +98,13 @@ func (d Deps) webOverview(w http.ResponseWriter, r *http.Request) {
 	ov := WebOverview{Version: version.Get(), Time: time.Now()}
 
 	var baseURL string
+	chargerURLs := map[string]string{}
 	if d.Cfg != nil {
 		if cfg := d.Cfg.Get(); cfg != nil {
 			baseURL = cfg.Evcc.BaseURL
+			for _, configured := range cfg.Chargers {
+				chargerURLs[configured.Name] = configured.BaseURL
+			}
 		}
 	}
 
@@ -117,7 +130,7 @@ func (d Deps) webOverview(w http.ResponseWriter, r *http.Request) {
 
 	for _, name := range names {
 		c := d.Chargers[name]
-		cs := ChargerSummary{Name: name}
+		cs := ChargerSummary{Name: name, BaseURL: chargerURLs[name]}
 		st, err := c.Status(r.Context())
 		if err != nil {
 			cs.Online = false
@@ -166,4 +179,56 @@ func (d Deps) webPower(w http.ResponseWriter, _ *http.Request) {
 		out.Samples = d.Power.Samples()
 	}
 	utils.WriteOK(w, out)
+}
+
+func (d Deps) webInvoices(w http.ResponseWriter, _ *http.Request) {
+	items := []invoices.Invoice{}
+	if d.Invoices != nil {
+		var err error
+		items, err = d.Invoices.List()
+		if err != nil {
+			utils.WriteErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	utils.WriteOK(w, struct {
+		Items []invoices.Invoice `json:"items"`
+	}{Items: items})
+}
+
+func (d Deps) webInvoiceCheck(w http.ResponseWriter, r *http.Request) {
+	if d.InvoiceChecker == nil {
+		utils.WriteErr(w, http.StatusServiceUnavailable, fmt.Errorf("invoice checker unavailable"))
+		return
+	}
+	checkedAt := time.Now()
+	if err := d.InvoiceChecker.Check(r.Context(), checkedAt); err != nil {
+		utils.WriteErr(w, http.StatusBadGateway, err)
+		return
+	}
+	utils.WriteOK(w, struct {
+		CheckedAt time.Time `json:"checkedAt"`
+	}{CheckedAt: checkedAt})
+}
+
+func (d Deps) webInvoice(w http.ResponseWriter, r *http.Request) {
+	if d.Invoices == nil {
+		http.NotFound(w, r)
+		return
+	}
+	year, yearErr := strconv.Atoi(r.PathValue("year"))
+	month, monthErr := strconv.Atoi(r.PathValue("month"))
+	if yearErr != nil || monthErr != nil {
+		http.NotFound(w, r)
+		return
+	}
+	file, err := d.Invoices.Open(year, month, r.PathValue("charger"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="invoice-%02d.pdf"`, month))
+	http.ServeContent(w, r, fmt.Sprintf("invoice-%02d.pdf", month), time.Time{}, file)
 }
